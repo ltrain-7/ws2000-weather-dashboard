@@ -59,6 +59,13 @@ const els = {
   uvValue: document.getElementById("uvValue"),
   dewPointValue: document.getElementById("dewPointValue"),
   batteryValue: document.getElementById("batteryValue"),
+  outdoorAirQualityCard: document.getElementById("outdoorAirQualityCard"),
+  outdoorPm25Value: document.getElementById("outdoorPm25Value"),
+  outdoorAqiValue: document.getElementById("outdoorAqiValue"),
+  outdoorPm25Average: document.getElementById("outdoorPm25Average"),
+  lightningCard: document.getElementById("lightningCard"),
+  lightningCount: document.getElementById("lightningCount"),
+  lightningLastStrike: document.getElementById("lightningLastStrike"),
   windDirectionValue: document.getElementById("windDirectionValue"),
   compass: document.getElementById("compass"),
   compassNeedle: document.getElementById("compassNeedle"),
@@ -88,7 +95,9 @@ const metricConfig = {
   tempf: { label: "Temperature", unit: "°F", color: "#c75545" },
   humidity: { label: "Humidity", unit: "%", color: "#0f8b8d" },
   windspeedmph: { label: "Wind speed", unit: "mph", color: "#2f6f9f" },
-  dailyrainin: { label: "Daily rain", unit: "in", color: "#a86f08" }
+  dailyrainin: { label: "Daily rain", unit: "in", color: "#a86f08" },
+  pm25: { label: "Outdoor PM2.5", unit: "µg/m³", color: "#2d7860" },
+  lightning_day: { label: "Lightning strikes today", unit: "strikes", color: "#7652a0" }
 };
 
 document.addEventListener("DOMContentLoaded", init);
@@ -664,6 +673,7 @@ function render() {
   els.uvValue.textContent = `UV ${formatValue(data.uv)}`;
   els.dewPointValue.textContent = formatTemp(data.dewPoint);
   els.batteryValue.textContent = formatBattery(data.battout);
+  renderAccessorySensors(data);
   const direction = compassText(data.winddir);
   els.windDirectionValue.textContent = direction;
   els.compass.setAttribute("aria-label", Number.isFinite(Number(data.winddir)) ? `Wind direction ${direction}, ${Math.round(Number(data.winddir))} degrees` : "Wind direction unavailable");
@@ -686,11 +696,36 @@ function renderEmpty() {
   els.uvValue.textContent = "UV --";
   els.dewPointValue.textContent = "--";
   els.batteryValue.textContent = "--";
+  renderAccessorySensors();
   els.windDirectionValue.textContent = "--";
   els.compass.setAttribute("aria-label", "Wind direction unavailable");
   els.compassNeedle.style.transform = "rotate(0deg)";
   els.updatedAt.textContent = "--";
   renderHealth();
+}
+
+function renderAccessorySensors(data = {}) {
+  const { pm25, pm25_24h, aqi_pm25, lightning_day, lightning_time, lightning_distance } = data;
+  const hasPm25 = hasNumericValue(pm25);
+  const hasAverage = hasNumericValue(pm25_24h);
+  const hasAqi = hasNumericValue(aqi_pm25);
+  els.outdoorAirQualityCard.hidden = !(hasPm25 || hasAverage || hasAqi);
+  els.outdoorPm25Value.textContent = hasPm25 ? formatUnitValue(pm25, "µg/m³") : "--";
+  els.outdoorAqiValue.hidden = !hasAqi;
+  els.outdoorAqiValue.textContent = hasAqi ? `PM2.5 AQI ${formatValue(aqi_pm25)}` : "";
+  els.outdoorPm25Average.hidden = !hasAverage;
+  els.outdoorPm25Average.textContent = hasAverage ? `24h avg ${formatUnitValue(pm25_24h, "µg/m³")}` : "";
+
+  const hasCount = hasNumericValue(lightning_day);
+  const lastStrike = Number(lightning_time) > 0 ? formatTime(lightning_time) : "--";
+  const hasStrike = lastStrike !== "--";
+  els.lightningCard.hidden = !(hasCount || hasStrike);
+  els.lightningCount.textContent = hasCount ? `${formatValue(lightning_day)} today` : "--";
+  const distance = hasNumericValue(lightning_distance) && Number(lightning_distance) >= 0
+    ? ` · ${formatUnitValue(lightning_distance, "mi")}`
+    : "";
+  els.lightningLastStrike.hidden = !hasStrike;
+  els.lightningLastStrike.textContent = hasStrike ? `Last strike ${lastStrike}${distance}` : "";
 }
 
 function drawChart() {
@@ -721,20 +756,13 @@ function drawChart() {
   els.chartSummary.textContent = "";
   els.chartDataTable.innerHTML = "";
 
-  const rawPoints = normalizeHistory(state.history)
-    .map((item) => ({
-      at: Number(item.dateutc || Date.parse(item.date || "")),
-      value: Number(item[state.chartMetric])
-    }))
-    .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.value));
+  const rawPoints = historyPoints(state.history, state.chartMetric);
   const points = trendPoints(rawPoints);
   const comparisonPoints = trendPointsFor(
-    normalizeHistory(state.comparisonHistory)
-      .map((item) => ({ at: Number(item.dateutc || Date.parse(item.date || "")), value: Number(item[state.chartMetric]) }))
-      .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.value))
+    historyPoints(state.comparisonHistory, state.chartMetric)
   );
 
-  const pad = { left: 48, right: 18, top: 20, bottom: 34 };
+  const pad = { left: ["pm25", "lightning_day"].includes(state.chartMetric) ? 68 : 48, right: 18, top: 20, bottom: 34 };
   const chartWidth = width - pad.left - pad.right;
   const chartHeight = height - pad.top - pad.bottom;
 
@@ -866,6 +894,16 @@ function normalizeHistory(history) {
   });
 }
 
+function historyPoints(history, metric) {
+  return normalizeHistory(history)
+    .filter((item) => hasNumericValue(item[metric]))
+    .map((item) => ({
+      at: Number(item.dateutc || Date.parse(item.date || "")),
+      value: Number(item[metric])
+    }))
+    .filter((point) => Number.isFinite(point.at));
+}
+
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, {
     headers: { accept: "application/json" },
@@ -988,7 +1026,8 @@ function trendPoints(points) {
 
 function trendPointsFor(points) {
   if (state.historyRangeDays < 30 || points.length < 2) return points;
-  if (state.chartMetric === "dailyrainin") return dailyRainTotals(points);
+  if (state.chartMetric === "dailyrainin") return dailyCounterPeaks(points);
+  if (state.chartMetric === "lightning_day") return dailyCounterPeaks(points, state.config?.stationTimezone);
 
   const smoothingHours = state.historyRangeDays >= 180
     ? 48
@@ -1133,11 +1172,11 @@ function rollingAverage(points, windowMs) {
   return smoothed;
 }
 
-function dailyRainTotals(points) {
+function dailyCounterPeaks(points, timezone) {
+  const dateLabel = new Intl.DateTimeFormat("en-CA", { timeZone: timezone });
   const days = new Map();
   for (const point of points) {
-    const date = new Date(point.at);
-    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    const key = dateLabel.format(point.at);
     const current = days.get(key);
     if (!current || point.value >= current.value) days.set(key, point);
   }
@@ -1147,6 +1186,7 @@ function dailyRainTotals(points) {
 function trendMethodLabel() {
   if (state.historyRangeDays < 30) return "";
   if (state.chartMetric === "dailyrainin") return " · Daily totals";
+  if (state.chartMetric === "lightning_day") return " · Daily peaks";
   if (state.historyRangeDays >= 180) return " · 48h average";
   if (state.historyRangeDays >= 90) return " · 24h average";
   return " · 6h average";
