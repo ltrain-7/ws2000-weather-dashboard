@@ -17,6 +17,10 @@ Licensed under the [MIT License](LICENSE). Security reports should follow [SECUR
 
 The original Raspberry Pi Zero/Zero W uses ARMv6 and is not recommended. Raspberry Pi OS Lite 64-bit is the best low-resource choice.
 
+### Optional WS-2000 sensors
+
+Pair the Ambient Weather lightning detector and outdoor PM2.5 monitor with your console. Once their readings appear on AmbientWeather.net, open **More conditions** for the latest outdoor PM2.5, 24-hour average, PM2.5 AQI, today's lightning strike count, and last strike time and distance, as reported by your station. Use the **PM2.5** and **Lightning** history tabs to view saved readings. On 30-day and longer ranges, the lightning chart shows the highest recorded count for each station day.
+
 ## Windows
 
 Use Docker Desktop with its WSL 2 backend and Linux containers. See the [Windows guide](docs/WINDOWS.md) for PowerShell setup, guarded updates, backups, and Task Scheduler instructions.

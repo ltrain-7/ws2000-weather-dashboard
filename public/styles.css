@@ -297,6 +297,7 @@ h2 { font-size: 1.08rem; }
 .metric-card.accent-gold::before { background: var(--gold); }
 .metric-label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 0.76rem; font-weight: 850; text-transform: uppercase; }
 .metric-card strong { display: block; margin-bottom: 6px; font-size: clamp(1.3rem, 2.5vw, 1.8rem); line-height: 1.05; overflow-wrap: anywhere; }
+.metric-card small { display: block; }
 
 .more-conditions { margin-bottom: 16px; }
 .more-conditions > summary, .history-options > summary, .chart-data-details > summary {
@@ -334,7 +335,7 @@ h2 { font-size: 1.08rem; }
   border-radius: 9px;
   background: #f7faf8;
 }
-.segmented { grid-template-columns: repeat(4, minmax(70px, 1fr)); }
+.segmented { grid-template-columns: repeat(6, minmax(70px, 1fr)); }
 .insight-tabs { grid-template-columns: repeat(3, minmax(90px, 1fr)); }
 .segment, .insight-tab { min-height: 40px; padding: 0 10px; background: transparent; cursor: pointer; }
 .segment.active, .insight-tab.active { border-color: var(--teal); background: var(--teal); color: #fff; }
@@ -558,7 +559,7 @@ tr:last-child td { border-bottom: 0; }
   .forecast-grid { grid-template-columns: repeat(5, minmax(145px, 1fr)); overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
   .forecast-card { scroll-snap-align: start; }
   .segmented, .insight-tabs { width: 100%; }
-  .segmented { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .segmented { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .insight-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .segment, .insight-tab { min-width: 0; min-height: 44px; padding: 0 5px; }
 
