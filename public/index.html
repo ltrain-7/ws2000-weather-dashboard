@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icon.svg">
-    <link rel="stylesheet" href="/styles.css?v=1.12.0">
+    <link rel="stylesheet" href="/styles.css?v=1.12.1">
   </head>
   <body>
     <main class="app-shell">
@@ -96,8 +96,8 @@
       </section>
 
       <details id="moreConditions" class="more-conditions dashboard-module" data-dashboard-module="conditions" data-module-title="More conditions" open>
-        <summary>More conditions</summary>
-        <div class="secondary-grid">
+        <summary id="moreConditionsLabel">More conditions</summary>
+        <div class="secondary-grid" role="region" aria-labelledby="moreConditionsLabel" tabindex="0">
           <article class="metric-card"><span class="metric-label">Indoor</span><strong id="indoorValue">--</strong><small id="indoorHumidityValue">Humidity --</small></article>
           <article class="metric-card"><span class="metric-label">Solar</span><strong id="solarValue">--</strong><small id="uvValue">UV --</small></article>
           <article class="metric-card"><span class="metric-label">Dew point</span><strong id="dewPointValue">--</strong><small>Calculated</small></article>
@@ -133,7 +133,7 @@
             <button class="segment" type="button" role="tab" aria-selected="false" tabindex="-1" data-metric="humidity">Humidity</button>
             <button class="segment" type="button" role="tab" aria-selected="false" tabindex="-1" data-metric="windspeedmph">Wind</button>
             <button class="segment" type="button" role="tab" aria-selected="false" tabindex="-1" data-metric="dailyrainin">Rain</button>
-            <button class="segment" type="button" role="tab" aria-selected="false" tabindex="-1" data-metric="pm25">PM2.5</button>
+            <button class="segment" type="button" role="tab" aria-selected="false" tabindex="-1" data-metric="pm25">Air quality</button>
             <button class="segment" type="button" role="tab" aria-selected="false" tabindex="-1" data-metric="lightning_day">Lightning</button>
           </div>
         </div>
@@ -199,10 +199,10 @@
       </section>
       </div>
     </main>
-    <script src="/history-time.js?v=1.12.0" defer></script>
-    <script src="/insights.js?v=1.12.0" defer></script>
-    <script src="/forecast.js?v=1.12.0" defer></script>
-    <script src="/layout.js?v=1.12.0" defer></script>
-    <script src="/app.js?v=1.12.0" defer></script>
+    <script src="/history-time.js?v=1.12.1" defer></script>
+    <script src="/insights.js?v=1.12.1" defer></script>
+    <script src="/forecast.js?v=1.12.1" defer></script>
+    <script src="/layout.js?v=1.12.1" defer></script>
+    <script src="/app.js?v=1.12.1" defer></script>
   </body>
 </html>

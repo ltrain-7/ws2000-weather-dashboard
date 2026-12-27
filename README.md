@@ -19,7 +19,7 @@ The original Raspberry Pi Zero/Zero W uses ARMv6 and is not recommended. Raspber
 
 ### Optional WS-2000 sensors
 
-Pair the Ambient Weather lightning detector and outdoor PM2.5 monitor with your console. Once their readings appear on AmbientWeather.net, open **More conditions** for the latest outdoor PM2.5, 24-hour average, PM2.5 AQI, today's lightning strike count, and last strike time and distance, as reported by your station. Use the **PM2.5** and **Lightning** history tabs to view saved readings. On 30-day and longer ranges, the lightning chart shows the highest recorded count for each station day.
+Pair the Ambient Weather lightning detector and outdoor PM2.5 monitor with your console. Once their readings appear on AmbientWeather.net, open **More conditions** for the latest outdoor PM2.5, 24-hour average, PM2.5 AQI, today's lightning strike count, and last strike time and distance, as reported by your station. Use the **Air quality** and **Lightning** history tabs to view saved readings. On 30-day and longer ranges, the lightning chart shows the highest recorded count for each station day.
 
 ## Windows
 

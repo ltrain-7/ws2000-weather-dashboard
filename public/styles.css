@@ -282,12 +282,19 @@ h2 { font-size: 1.08rem; }
   transform-origin: 50% 38px;
 }
 
-.essential-grid, .secondary-grid {
+.essential-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 .essential-grid .metric-card { min-height: 174px; }
+
+.secondary-grid {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+}
+.secondary-grid .metric-card { flex: 1 0 9rem; }
 
 .metric-card { position: relative; min-width: 0; min-height: 112px; padding: 16px; overflow: hidden; }
 .metric-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--line); }
@@ -546,7 +553,8 @@ tr:last-child td { border-bottom: 0; }
   .temperature-value { font-size: clamp(3rem, 17vw, 4.2rem); }
   .compass { width: 92px; height: 92px; flex-basis: 92px; }
   .compass-needle { height: 32px; top: 14px; transform-origin: 50% 32px; }
-  .essential-grid, .secondary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .essential-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .secondary-grid { gap: 10px; }
   .essential-grid .metric-card, .metric-card { min-height: 108px; padding: 14px; }
   .metric-card strong { font-size: 1.35rem; }
 
