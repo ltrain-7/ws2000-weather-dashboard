@@ -139,6 +139,14 @@ async function testDashboardInteractions(browser) {
   await page.getByRole("heading", { name: "Last 24 hours", exact: true }).waitFor();
 
   await page.locator("#moreConditions > summary").click();
+  const conditions = page.getByRole("region", { name: "More conditions" });
+  const cardPositions = await conditions.locator(".metric-card:visible").evaluateAll(
+    (cards) => cards.map((card) => card.getBoundingClientRect().top)
+  );
+  assert.equal(cardPositions.length, 6);
+  assert.equal(new Set(cardPositions).size, 1, "Condition cards should stay in one row.");
+  assert.ok(await conditions.evaluate((row) => row.scrollWidth > row.clientWidth), "The row should scroll on mobile.");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The row should not widen the page.");
   assert.match(await page.locator("#outdoorAirQualityCard").innerText(), /0 µg\/m³[\s\S]*PM2\.5 AQI 0[\s\S]*24h avg 12\.2 µg\/m³/);
   assert.match(await page.locator("#lightningCard").innerText(), /0 today[\s\S]*Last strike .+ · 5 mi/);
   await page.locator("#stationSelect").selectOption(stationWithoutSensors);
@@ -146,10 +154,10 @@ async function testDashboardInteractions(browser) {
   assert.equal(await page.locator("#lightningCard").isVisible(), false);
   await page.locator("#stationSelect").selectOption(stationMac);
 
-  await page.getByRole("tab", { name: "PM2.5", exact: true }).click();
+  await page.getByRole("tab", { name: "Air quality", exact: true }).click();
   await page.getByRole("img", { name: /Outdoor PM2\.5 history chart/ }).waitFor();
   await page.getByText(/Outdoor PM2\.5: 2 plotted values.*minimum 0 µg\/m³, maximum 15\.4 µg\/m³/i).waitFor();
-  await page.getByRole("tab", { name: "PM2.5", exact: true }).press("ArrowRight");
+  await page.getByRole("tab", { name: "Air quality", exact: true }).press("ArrowRight");
   await page.getByRole("tab", { name: "Lightning", selected: true }).waitFor();
   await page.getByText(/Lightning strikes today: 2 plotted values.*minimum 0 strikes, maximum 3 strikes/i).waitFor();
   await page.getByRole("button", { name: "Last 1 month", exact: true }).click();
@@ -223,6 +231,9 @@ async function testDashboardInteractions(browser) {
     ["current", "conditions", "forecast", "history", "insights"]
   );
 
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await conditions.waitFor();
+  assert.ok(await conditions.evaluate((row) => row.scrollWidth <= row.clientWidth), "All cards should fit at desktop widths.");
   await context.close();
 }
 
