@@ -333,6 +333,12 @@ async function handleApi(req, res, requestUrl) {
     return;
   }
 
+  if (req.method === "GET" && requestUrl.pathname === "/api/forecast/temperature-band") {
+    if (!authorizePublicQuery(req, res)) return;
+    sendJson(res, 200, await forecastService.getTemperatureBand());
+    return;
+  }
+
   if (req.method === "GET" && requestUrl.pathname === "/api/analytics") {
     if (!authorizePublicQuery(req, res)) return;
     sendJson(res, 200, analyticsResponse(requestUrl));

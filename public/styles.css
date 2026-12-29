@@ -327,6 +327,13 @@ h2 { font-size: 1.08rem; }
 .forecast-icon { flex: 0 0 auto; font-size: 1.55rem; line-height: 1; }
 .forecast-temperatures { margin: 0; font-size: 1.18rem; font-weight: 850; }
 .forecast-details { margin: 5px 0 0; color: var(--muted); font-size: 0.72rem; }
+.forecast-band { margin: 12px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.forecast-band figcaption { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.85rem; }
+.forecast-band [data-band-model], .forecast-band-dates { color: var(--muted); font-size: 0.75rem; }
+.forecast-band canvas { display: block; width: 100%; height: 132px; margin-top: 8px; }
+.forecast-band-dates { display: flex; justify-content: space-between; margin-left: 42px; }
+.forecast-band input { display: block; width: calc(100% - 42px); margin: 8px 0 2px 42px; accent-color: var(--teal); }
+.forecast-band output { display: block; margin-left: 42px; font-size: 0.8rem; }
 .forecast-attribution { margin: 9px 0 0; color: var(--muted); font-size: 0.68rem; text-align: right; }
 .forecast-attribution a { color: inherit; }
 

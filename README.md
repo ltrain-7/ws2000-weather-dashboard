@@ -54,6 +54,8 @@ Use Docker Desktop with its WSL 2 backend and Linux containers. See the [Windows
 
 The local forecast is enabled automatically and normally uses the station location supplied privately by Ambient Weather. The server sends those coordinates to Open-Meteo to request the forecast, but never exposes them to the browser. If your station metadata has no location, set `FORECAST_LATITUDE` and `FORECAST_LONGITUDE` in `.env`.
 
+Below the daily forecast cards, the shaded temperature band shows the 10th to 90th percentiles of hourly NOAA GFS ensemble temperatures from Open-Meteo. Use the hour slider to read the bounds in the forecast’s local timezone. Hours with fewer than 16 available members show a gap. The daily forecast still works when ensemble data is unavailable.
+
 ### Customizing the dashboard
 
 Choose **Customize dashboard** to reorder, hide, or restore the current-conditions, secondary-conditions, forecast, history, and insights modules. Modules can be dragged with a pointer or moved with the accessible arrow buttons. The layout is stored in that browser, new modules are added automatically when the application registers them, and **Reset layout** restores the shipped order without affecting weather data or server settings.

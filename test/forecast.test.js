@@ -55,6 +55,73 @@ test("forecast uses private station coordinates, imperial units, and a server ca
   assert.equal(service.status().locationSource, "station");
 });
 
+test("the ensemble band uses the 10th and 90th percentiles for each timestamp", async () => {
+  const times = [1793509200, 1793512800, 1793516400];
+  const hourly = { time: times, temperature_2m: [30, null, 0] };
+  for (let member = 1; member <= 15; member += 1) {
+    const key = `temperature_2m_member${String(member).padStart(2, "0")}`;
+    hourly[key] = [30 + member * 2, member, -16 + member];
+  }
+  hourly.relative_humidity_2m_member01 = [99, 99, 99];
+  const requests = [];
+  const service = createForecastService({
+    latitude: 40.123, longitude: -75.456, timezone: "America/New_York", days: 7,
+    fetchImpl: async (url) => {
+      requests.push(url);
+      return { ok: true, json: async () => ({ timezone: "America/New_York", hourly }) };
+    }
+  });
+
+  const band = await service.getTemperatureBand();
+  assert.deepEqual(band.hours, [
+    { time: times[0], lowerF: 33, upperF: 57 },
+    { time: times[1], lowerF: null, upperF: null },
+    { time: times[2], lowerF: -13.5, upperF: -1.5 }
+  ]);
+  assert.equal(band.model, "NOAA GFS Ensemble");
+  assert.equal(band.timezone, "America/New_York");
+  assert.doesNotMatch(JSON.stringify(band), /40\.123|-75\.456|latitude|longitude/);
+  assert.equal((await service.getTemperatureBand()).cached, true);
+  assert.equal(requests.length, 1);
+  const url = requests[0];
+  assert.equal(url.origin, "https://ensemble-api.open-meteo.com");
+  assert.equal(url.pathname, "/v1/ensemble");
+  assert.equal(url.searchParams.get("models"), "gfs_seamless");
+  assert.equal(url.searchParams.get("hourly"), "temperature_2m");
+  assert.equal(url.searchParams.get("latitude"), "40.123");
+  assert.equal(url.searchParams.get("longitude"), "-75.456");
+  assert.equal(url.searchParams.get("temperature_unit"), "fahrenheit");
+  assert.equal(url.searchParams.get("timezone"), "America/New_York");
+  assert.equal(url.searchParams.get("timeformat"), "unixtime");
+  assert.equal(url.searchParams.get("forecast_days"), "7");
+});
+
+test("an unavailable ensemble leaves the daily forecast and its cache intact", async () => {
+  let finishEnsemble;
+  let ensembleCalls = 0;
+  const service = createForecastService({
+    latitude: 40, longitude: -75,
+    fetchImpl: async (url) => {
+      if (url.pathname === "/v1/forecast") return { ok: true, json: async () => providerPayload };
+      ensembleCalls += 1;
+      return new Promise((resolve) => { finishEnsemble = resolve; });
+    }
+  });
+  const pendingBand = service.getTemperatureBand();
+  const concurrentBand = service.getTemperatureBand();
+  const primary = await service.getForecast();
+  assert.equal(primary.available, true);
+  assert.equal(primary.days[0].highF, 78.4);
+  finishEnsemble({ ok: false, status: 503 });
+  const unavailable = { enabled: true, available: false, reason: "provider-unavailable" };
+  assert.deepEqual(await pendingBand, unavailable);
+  assert.deepEqual(await concurrentBand, unavailable);
+  assert.deepEqual(await service.getTemperatureBand(), unavailable);
+  assert.equal(ensembleCalls, 1);
+  assert.deepEqual(await service.getForecast(), { ...primary, cached: true });
+  assert.equal(service.status().lastError, null);
+});
+
 test("forecast stays gracefully unavailable until a valid location exists", async () => {
   let fetchCount = 0;
   const service = createForecastService({ fetchImpl: async () => { fetchCount += 1; } });
