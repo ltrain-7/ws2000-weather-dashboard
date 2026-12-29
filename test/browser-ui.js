@@ -4,6 +4,7 @@ const { chromium } = require("playwright-core");
 const baseUrl = process.env.BROWSER_TEST_BASE_URL || "http://127.0.0.1:3100";
 const chromePath = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 const stationMac = "browser-test-station";
+const stationWithoutSensors = "browser-test-station-without-sensors";
 const now = Date.now();
 const latest = {
   macAddress: stationMac,
@@ -22,7 +23,13 @@ const latest = {
   uv: 3,
   dewPoint: 61,
   battout: 1,
-  winddir: 180
+  winddir: 180,
+  pm25: 0,
+  pm25_24h: 12.2,
+  aqi_pm25: 0,
+  lightning_day: 0,
+  lightning_time: now - 86400000,
+  lightning_distance: 5
 };
 
 async function main() {
@@ -60,7 +67,10 @@ async function testDashboardInteractions(browser) {
       return json(route, {
         configured: true,
         targetMac: stationMac,
-        devices: [{ macAddress: stationMac, info: { name: "Browser Test Station" }, lastData: latest }],
+        devices: [
+          { macAddress: stationMac, info: { name: "Browser Test Station" }, lastData: latest },
+          { macAddress: stationWithoutSensors, info: { name: "Station without accessory sensors" }, lastData: { dateutc: now, pm25_in: 42 } }
+        ],
         latest: [latest],
         stationHealth: [{ macAddress: stationMac, status: "online", batteryLow: false }],
         realtime: { status: "live" },
@@ -83,7 +93,8 @@ async function testDashboardInteractions(browser) {
       lastHistoryRequest = url;
       return json(route, {
         data: [
-          { ...latest, dateutc: now - 60 * 60 * 1000, tempf: 72 },
+          { ...latest, dateutc: now - 2 * 60 * 60 * 1000, pm25: null, lightning_day: null },
+          { ...latest, dateutc: now - 60 * 60 * 1000, tempf: 72, pm25: 15.4, lightning_day: 3 },
           { ...latest, dateutc: now, tempf: 78 }
         ]
       });
@@ -126,6 +137,33 @@ async function testDashboardInteractions(browser) {
   assert.match(await page.locator("#forecastGrid").innerText(), /Today[\s\S]*Partly cloudy[\s\S]*78° \/ 61°[\s\S]*42% rain/);
   await page.getByRole("button", { name: "Last 24 hours", exact: true }).click();
   await page.getByRole("heading", { name: "Last 24 hours", exact: true }).waitFor();
+
+  await page.locator("#moreConditions > summary").click();
+  const conditions = page.getByRole("region", { name: "More conditions" });
+  const cardPositions = await conditions.locator(".metric-card:visible").evaluateAll(
+    (cards) => cards.map((card) => card.getBoundingClientRect().top)
+  );
+  assert.equal(cardPositions.length, 6);
+  assert.equal(new Set(cardPositions).size, 1, "Condition cards should stay in one row.");
+  assert.ok(await conditions.evaluate((row) => row.scrollWidth > row.clientWidth), "The row should scroll on mobile.");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The row should not widen the page.");
+  assert.match(await page.locator("#outdoorAirQualityCard").innerText(), /0 µg\/m³[\s\S]*PM2\.5 AQI 0[\s\S]*24h avg 12\.2 µg\/m³/);
+  assert.match(await page.locator("#lightningCard").innerText(), /0 today[\s\S]*Last strike .+ · 5 mi/);
+  await page.locator("#stationSelect").selectOption(stationWithoutSensors);
+  assert.equal(await page.locator("#outdoorAirQualityCard").isVisible(), false);
+  assert.equal(await page.locator("#lightningCard").isVisible(), false);
+  await page.locator("#stationSelect").selectOption(stationMac);
+
+  await page.getByRole("tab", { name: "Air quality", exact: true }).click();
+  await page.getByRole("img", { name: /Outdoor PM2\.5 history chart/ }).waitFor();
+  await page.getByText(/Outdoor PM2\.5: 2 plotted values.*minimum 0 µg\/m³, maximum 15\.4 µg\/m³/i).waitFor();
+  await page.getByRole("tab", { name: "Air quality", exact: true }).press("ArrowRight");
+  await page.getByRole("tab", { name: "Lightning", selected: true }).waitFor();
+  await page.getByText(/Lightning strikes today: 2 plotted values.*minimum 0 strikes, maximum 3 strikes/i).waitFor();
+  await page.getByRole("button", { name: "Last 1 month", exact: true }).click();
+  await page.getByRole("heading", { name: "Last 1 month · Daily peaks", exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Temp", exact: true }).click();
+  await page.getByRole("button", { name: "Last 24 hours", exact: true }).click();
 
   const summary = await page.locator("#summaryGrid").innerText();
   assert.match(summary, /High temp\s*88(?:\.0)?°F/i);
@@ -193,6 +231,9 @@ async function testDashboardInteractions(browser) {
     ["current", "conditions", "forecast", "history", "insights"]
   );
 
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await conditions.waitFor();
+  assert.ok(await conditions.evaluate((row) => row.scrollWidth <= row.clientWidth), "All cards should fit at desktop widths.");
   await context.close();
 }
 
