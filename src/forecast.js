@@ -1,4 +1,7 @@
 const DEFAULT_ORIGIN = "https://api.open-meteo.com";
+const ENSEMBLE_ORIGIN = "https://ensemble-api.open-meteo.com";
+const ENSEMBLE_MODEL = "gfs_seamless";
+const MIN_ENSEMBLE_MEMBERS = 16;
 const DAILY_FIELDS = [
   "weather_code",
   "temperature_2m_max",
@@ -11,12 +14,32 @@ const DAILY_FIELDS = [
 ];
 
 function createForecastService(options = {}) {
+  const primary = createCachedForecast(options, options.origin || DEFAULT_ORIGIN, forecastUrl, normalizeForecast);
+  const ensemble = createCachedForecast(options, options.origin || ENSEMBLE_ORIGIN, ensembleUrl, normalizeEnsemble, false);
+
+  return {
+    getForecast: primary.getForecast,
+    status: primary.status,
+    useDevice(device) {
+      ensemble.useDevice(device);
+      return primary.useDevice(device);
+    },
+    async getTemperatureBand() {
+      try {
+        return await ensemble.getForecast();
+      } catch {
+        return { enabled: true, available: false, reason: "provider-unavailable" };
+      }
+    }
+  };
+}
+
+function createCachedForecast(options, origin, buildUrl, normalize, allowStale = true) {
   const enabled = options.enabled !== false;
   const timezone = options.timezone || "auto";
   const days = clamp(Number(options.days || 5), 3, 7);
   const cacheTtlMs = clamp(Number(options.cacheTtlMs || 60 * 60 * 1000), 15 * 60 * 1000, 6 * 60 * 60 * 1000);
   const failureBackoffMs = clamp(Number(options.failureBackoffMs || 60 * 1000), 15 * 1000, 15 * 60 * 1000);
-  const origin = options.origin || DEFAULT_ORIGIN;
   const fetchImpl = options.fetchImpl || fetch;
   const nowMs = options.now || Date.now;
   const configuredLocation = normalizeLocation({
@@ -59,7 +82,7 @@ function createForecastService(options = {}) {
       return { ...cached, cached: true };
     }
     if (lastFailureAt !== null && now - lastFailureAt < failureBackoffMs) {
-      if (cached) return { ...cached, cached: true, stale: true };
+      if (cached && allowStale) return { ...cached, cached: true, stale: true };
       const error = new Error("Forecast provider retry is temporarily delayed.");
       error.retryAfterSeconds = Math.ceil((failureBackoffMs - (now - lastFailureAt)) / 1000);
       throw error;
@@ -78,14 +101,17 @@ function createForecastService(options = {}) {
 
   async function refresh(requestedLocation, generation, now) {
     try {
-      const url = forecastUrl(origin, requestedLocation, timezone, days);
+      const url = buildUrl(origin, requestedLocation, timezone, days);
       const response = await fetchWithTimeout(fetchImpl, url, 12000);
       if (!response.ok) throw new Error(`Open-Meteo returned HTTP ${response.status}`);
       const payload = await response.json();
       if (generation !== locationGeneration) {
         return { enabled: true, available: false, reason: "location-changed" };
       }
-      cached = normalizeForecast(payload, requestedLocation, days, new Date(now).toISOString());
+      cached = {
+        ...normalize(payload, requestedLocation, days, new Date(now).toISOString()),
+        locationRevision: generation
+      };
       lastError = null;
       lastFailureAt = null;
       return { ...cached, cached: false };
@@ -93,7 +119,7 @@ function createForecastService(options = {}) {
       if (generation !== locationGeneration) throw error;
       lastError = error && error.message ? error.message : String(error);
       lastFailureAt = now;
-      if (cached) return { ...cached, cached: true, stale: true };
+      if (cached && allowStale) return { ...cached, cached: true, stale: true };
       throw error;
     }
   }
@@ -115,13 +141,26 @@ function createForecastService(options = {}) {
 }
 
 function forecastUrl(origin, location, timezone, days) {
-  const url = new URL("/v1/forecast", origin);
-  url.searchParams.set("latitude", String(location.latitude));
-  url.searchParams.set("longitude", String(location.longitude));
+  const url = locationUrl("/v1/forecast", origin, location, timezone, days);
   url.searchParams.set("daily", DAILY_FIELDS.join(","));
-  url.searchParams.set("temperature_unit", "fahrenheit");
   url.searchParams.set("wind_speed_unit", "mph");
   url.searchParams.set("precipitation_unit", "inch");
+  return url;
+}
+
+function ensembleUrl(origin, location, timezone, days) {
+  const url = locationUrl("/v1/ensemble", origin, location, timezone, days);
+  url.searchParams.set("models", ENSEMBLE_MODEL);
+  url.searchParams.set("hourly", "temperature_2m");
+  url.searchParams.set("timeformat", "unixtime");
+  return url;
+}
+
+function locationUrl(pathname, origin, location, timezone, days) {
+  const url = new URL(pathname, origin);
+  url.searchParams.set("latitude", String(location.latitude));
+  url.searchParams.set("longitude", String(location.longitude));
+  url.searchParams.set("temperature_unit", "fahrenheit");
   url.searchParams.set("timezone", timezone);
   url.searchParams.set("forecast_days", String(days));
   return url;
@@ -167,6 +206,36 @@ function normalizeForecast(payload, location, maximumDays, updatedAt) {
     stale: false,
     days
   };
+}
+
+function normalizeEnsemble(payload, _location, maximumDays, updatedAt) {
+  const hourly = payload?.hourly;
+  if (!Array.isArray(hourly?.time)) throw new Error("Open-Meteo returned no hourly ensemble data");
+  // Open-Meteo sends the control as the unsuffixed series and perturbed members separately.
+  const members = Object.entries(hourly)
+    .filter(([key, values]) => /^temperature_2m(?:_member\d+)?$/.test(key) && Array.isArray(values))
+    .map(([, values]) => values);
+  const hours = hourly.time.slice(0, maximumDays * 24 + 1).flatMap((time, index) => {
+    if (!Number.isSafeInteger(time)) return [];
+    const temperatures = members.map((member) => member[index]).filter(Number.isFinite).sort((a, b) => a - b);
+    if (temperatures.length < MIN_ENSEMBLE_MEMBERS) return [{ time, lowerF: null, upperF: null }];
+    return [{ time, lowerF: percentile(temperatures, 0.1), upperF: percentile(temperatures, 0.9) }];
+  });
+  if (!hours.some(({ lowerF }) => lowerF !== null)) throw new Error("Open-Meteo returned too few ensemble members");
+  return {
+    enabled: true,
+    available: true,
+    model: "NOAA GFS Ensemble",
+    timezone: payload.timezone || "UTC",
+    updatedAt,
+    hours
+  };
+}
+
+function percentile(sorted, fraction) {
+  const position = (sorted.length - 1) * fraction;
+  const lower = Math.floor(position);
+  return sorted[lower] + (sorted[Math.ceil(position)] - sorted[lower]) * (position - lower);
 }
 
 function locationFromDevice(device) {

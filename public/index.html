@@ -122,6 +122,14 @@
           <p id="forecastStatus" class="forecast-status" aria-live="polite">Loading forecast…</p>
         </div>
         <div id="forecastGrid" class="forecast-grid" aria-live="polite"></div>
+        <figure id="forecastTemperatureBand" class="forecast-band" aria-labelledby="forecastBandTitle" hidden>
+          <figcaption><strong id="forecastBandTitle">Middle 80% of ensemble forecasts</strong> <span data-band-model></span></figcaption>
+          <canvas role="img" aria-label="Hourly forecast temperature band in degrees Fahrenheit"></canvas>
+          <div class="forecast-band-dates" aria-hidden="true"><span data-band-start></span><span data-band-end></span></div>
+          <label for="forecastBandHour" class="visually-hidden">Forecast hour</label>
+          <input id="forecastBandHour" type="range" min="0" value="0" step="1">
+          <output for="forecastBandHour" data-band-value></output>
+        </figure>
         <p class="forecast-attribution"><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo</a></p>
       </section>
 
