@@ -51,6 +51,7 @@ async function testDashboardInteractions(browser) {
   });
   const page = await context.newPage();
   let lastHistoryRequest = null;
+  let ensembleAvailable = true;
 
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -82,10 +83,26 @@ async function testDashboardInteractions(browser) {
         enabled: true,
         available: true,
         locationName: "Browser Test Station",
+        timezone: "America/New_York",
         updatedAt: new Date(now).toISOString(),
         days: [
           { date: "2026-09-03", weatherCode: 2, highF: 78, lowF: 61, precipitationProbability: 42, maximumGustMph: 12 },
           { date: "2026-09-04", weatherCode: 61, highF: 74, lowF: 58, precipitationProbability: 60, maximumGustMph: 18 }
+        ]
+      });
+    }
+    if (url.pathname === "/api/forecast/temperature-band") {
+      if (!ensembleAvailable) return route.abort();
+      return json(route, {
+        available: true,
+        model: "NOAA GFS Ensemble",
+        timezone: "America/New_York",
+        hours: [
+          { time: Date.parse("2026-09-03T03:00:00Z") / 1000, lowerF: 55, upperF: 57 },
+          { time: Date.parse("2026-09-03T04:00:00Z") / 1000, lowerF: 61, upperF: 65 },
+          { time: Date.parse("2026-09-03T05:00:00Z") / 1000, lowerF: 61, upperF: 65 },
+          { time: Date.parse("2026-09-03T06:00:00Z") / 1000, lowerF: null, upperF: null },
+          { time: Date.parse("2026-09-03T07:00:00Z") / 1000, lowerF: 58, upperF: 63 }
         ]
       });
     }
@@ -135,6 +152,35 @@ async function testDashboardInteractions(browser) {
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Browser Test Station", exact: true }).waitFor();
   assert.match(await page.locator("#forecastGrid").innerText(), /Today[\s\S]*Partly cloudy[\s\S]*78° \/ 61°[\s\S]*42% rain/);
+  const band = page.locator("#forecastTemperatureBand");
+  await band.waitFor();
+  assert.match(await band.innerText(), /Middle 80% of ensemble forecasts[\s\S]*NOAA GFS Ensemble/);
+  const hour = band.getByRole("slider", { name: "Forecast hour" });
+  await hour.press("Home");
+  assert.equal(await hour.getAttribute("max"), "3", "Only hours on local forecast dates should appear.");
+  assert.match(await hour.getAttribute("aria-valuetext"), /61°F to 65°F/);
+  const pixels = await band.locator("canvas").evaluate((canvas) => {
+    const { width, height } = canvas.getBoundingClientRect();
+    const ratio = canvas.width / width;
+    const y = Math.round((10 + (height - 20) * 3 / 8) * ratio);
+    const alphaAt = (fraction) => canvas.getContext("2d").getImageData(Math.round((42 + (width - 48) * fraction) * ratio), y, 1, 1).data[3];
+    return { shaded: alphaAt(1 / 6), gap: alphaAt(2 / 3) };
+  });
+  assert.ok(pixels.shaded > 0, "The range between consecutive valid hours should be shaded.");
+  assert.equal(pixels.gap, 0, "The band should leave a gap for the missing hour.");
+  await hour.press("ArrowRight");
+  await hour.press("ArrowRight");
+  assert.match(await hour.getAttribute("aria-valuetext"), /Range unavailable/);
+  await hour.press("ArrowRight");
+  assert.match(await hour.getAttribute("aria-valuetext"), /58°F to 63°F/);
+
+  ensembleAvailable = false;
+  const ensembleFailed = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/api/forecast/temperature-band") });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await ensembleFailed;
+  await page.getByRole("heading", { name: "Browser Test Station", exact: true }).waitFor();
+  assert.match(await page.locator("#forecastGrid").innerText(), /78° \/ 61°/);
+  assert.equal(await band.isVisible(), false);
   await page.getByRole("button", { name: "Last 24 hours", exact: true }).click();
   await page.getByRole("heading", { name: "Last 24 hours", exact: true }).waitFor();
 

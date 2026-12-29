@@ -26,6 +26,7 @@ const historyTime = window.WeatherHistoryTime;
 const dashboardLayout = window.WeatherDashboardLayout;
 
 let chartModel = null;
+let forecastBand = null;
 
 const els = {
   stationSelect: document.getElementById("stationSelect"),
@@ -104,6 +105,8 @@ document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
   bindEvents();
+  const bandFigure = document.getElementById("forecastTemperatureBand");
+  if (bandFigure) forecastBand = window.WeatherForecast.createTemperatureBand?.(bandFigure);
   initDashboardLayout();
   setMetricButtons();
   setInsightTab(state.insightTab);
@@ -412,6 +415,7 @@ async function loadForecast() {
       window.setTimeout(loadForecast, state.forecastRetries * 5000);
     } else if (state.forecast.available) {
       state.forecastRetries = 0;
+      if (forecastBand) loadTemperatureBand(state.forecast);
     }
   } catch {
     state.forecast = { enabled: true, available: false, reason: "provider-unavailable" };
@@ -421,8 +425,19 @@ async function loadForecast() {
   }
 }
 
+async function loadTemperatureBand(forecast) {
+  let band;
+  try {
+    band = await fetchJson("/api/forecast/temperature-band");
+  } catch {
+    // The daily forecast stays usable if the optional ensemble request fails.
+  }
+  if (forecast === state.forecast) forecastBand.render(forecast, band);
+}
+
 function renderForecast() {
   const forecast = state.forecast;
+  forecastBand?.render(forecast);
   if (!forecast?.enabled) {
     els.forecastSection.hidden = true;
     return;

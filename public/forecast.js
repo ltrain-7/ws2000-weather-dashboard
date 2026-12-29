@@ -67,5 +67,124 @@
     return value !== undefined && value !== null && value !== "";
   }
 
-  global.WeatherForecast = Object.freeze({ cardView });
+  function createTemperatureBand(figure) {
+    const canvas = figure.querySelector("canvas");
+    const slider = figure.querySelector("input");
+    const output = figure.querySelector("output");
+    let hours = [];
+    let hourLabel;
+
+    function draw() {
+      if (!figure.hidden) drawTemperatureBand(canvas, hours, Number(slider.value));
+    }
+
+    function selectHour() {
+      const hour = hours[Number(slider.value)];
+      const range = hasRange(hour)
+        ? `${temperature(hour.lowerF)}F to ${temperature(hour.upperF)}F`
+        : "Range unavailable";
+      output.textContent = `${hourLabel.format(hour.time * 1000)} · ${range}`;
+      slider.setAttribute("aria-valuetext", output.textContent);
+      draw();
+    }
+
+    slider.addEventListener("input", selectHour);
+    new global.ResizeObserver(draw).observe(canvas);
+
+    return {
+      render(forecast, ensemble) {
+        figure.hidden = true;
+        if (!forecast?.available || !ensemble?.available) return;
+        if (forecast.locationRevision !== ensemble.locationRevision) return;
+        const timeZone = forecast.timezone || ensemble.timezone;
+        const dayKey = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+        const forecastDays = new Set(forecast.days.map(({ date }) => date));
+        hours = ensemble.hours.filter(({ time }) => forecastDays.has(dayKey.format(time * 1000)));
+        if (!hours.some(hasRange)) return;
+
+        const dateLabel = new Intl.DateTimeFormat([], { weekday: "short", month: "short", day: "numeric", timeZone });
+        hourLabel = new Intl.DateTimeFormat([], { weekday: "short", hour: "numeric", timeZoneName: "short", timeZone });
+        figure.querySelector("[data-band-model]").textContent = ensemble.model;
+        figure.querySelector("[data-band-start]").textContent = dateLabel.format(hours[0].time * 1000);
+        figure.querySelector("[data-band-end]").textContent = dateLabel.format(hours.at(-1).time * 1000);
+        slider.max = hours.length - 1;
+        const next = hours.findIndex((hour) => hour.time * 1000 >= Date.now() && hasRange(hour));
+        slider.value = next >= 0 ? next : hours.findIndex(hasRange);
+        figure.hidden = false;
+        selectHour();
+      }
+    };
+  }
+
+  function hasRange(hour) {
+    return Number.isFinite(hour.lowerF) && Number.isFinite(hour.upperF);
+  }
+
+  function drawTemperatureBand(canvas, hours, selectedIndex) {
+    const { width, height } = canvas.getBoundingClientRect();
+    if (width <= 48 || height <= 20) return;
+    const dpr = global.devicePixelRatio || 1;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+
+    const valid = hours.filter(hasRange);
+    const lower = Math.min(...valid.map(({ lowerF }) => lowerF));
+    const upper = Math.max(...valid.map(({ upperF }) => upperF));
+    const step = Math.max(1, Math.ceil((upper - lower) / 2));
+    const bottom = Math.floor(lower);
+    const top = Math.max(bottom + step * 2, Math.ceil(upper));
+    const start = hours[0].time;
+    const duration = Math.max(3600, hours.at(-1).time - start);
+    const x = (time) => 42 + (width - 48) * (time - start) / duration;
+    const y = (value) => 10 + (height - 20) * (top - value) / (top - bottom);
+    const styles = global.getComputedStyle(canvas);
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = styles.getPropertyValue("--muted");
+    ctx.strokeStyle = styles.getPropertyValue("--line");
+    for (const value of [top, Math.round((top + bottom) / 2), bottom]) {
+      ctx.fillText(`${value}°F`, 0, y(value));
+      ctx.beginPath();
+      ctx.moveTo(42, y(value));
+      ctx.lineTo(width - 6, y(value));
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "rgba(15, 127, 129, 0.22)";
+    ctx.strokeStyle = styles.getPropertyValue("--teal");
+    let segment = [];
+    for (const hour of hours) {
+      if (!hasRange(hour) || (segment.length && hour.time - segment.at(-1).time > 3600)) {
+        paintSegment();
+        segment = [];
+      }
+      if (hasRange(hour)) segment.push(hour);
+    }
+    paintSegment();
+
+    ctx.strokeStyle = styles.getPropertyValue("--muted");
+    ctx.setLineDash([3, 3]);
+    const marker = x(hours[selectedIndex].time);
+    ctx.beginPath();
+    ctx.moveTo(marker, 10);
+    ctx.lineTo(marker, height - 10);
+    ctx.stroke();
+
+    function paintSegment() {
+      if (!segment.length) return;
+      const first = segment[0];
+      ctx.beginPath();
+      ctx.moveTo(x(first.time), y(first.upperF));
+      for (const hour of segment) ctx.lineTo(x(hour.time), y(hour.upperF));
+      for (const hour of segment.toReversed()) ctx.lineTo(x(hour.time), y(hour.lowerF));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  global.WeatherForecast = Object.freeze({ cardView, createTemperatureBand });
 })(window);
