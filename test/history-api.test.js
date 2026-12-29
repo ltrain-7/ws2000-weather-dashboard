@@ -6,20 +6,25 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-test("public history cannot invoke Ambient, while maintenance backfill still imports observations", async (context) => {
+test("public history stays local while maintenance backfill imports across an empty day", async (context) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "weather-history-api-"));
   const now = Date.now();
+  const day = 86400000;
+  const recent = now - day / 2;
+  const older = now - 2 * day;
   let deviceCalls = 0;
-  let historyCalls = 0;
+  const historyCursors = [];
   const provider = http.createServer((req, res) => {
     res.setHeader("content-type", "application/json");
-    const pathname = new URL(req.url, "http://fixture").pathname;
+    const { pathname, searchParams } = new URL(req.url, "http://fixture");
     if (pathname === "/v1/devices") {
       deviceCalls += 1;
       res.end(JSON.stringify([{ macAddress: "fixture", info: { name: "Fixture" }, lastData: { dateutc: now, tempf: 70 } }]));
     } else if (pathname === "/v1/devices/fixture") {
-      historyCalls += 1;
-      res.end(JSON.stringify([{ dateutc: now - 2 * 86400000, tempf: 60 }]));
+      const cursor = Date.parse(searchParams.get("endDate"));
+      historyCursors.push(cursor);
+      const readings = [{ dateutc: recent, tempf: 65 }, { dateutc: older, tempf: 60 }];
+      res.end(JSON.stringify(readings.filter(({ dateutc }) => dateutc <= cursor && dateutc > cursor - day)));
     } else {
       // With dependencies installed the realtime client also attempts a local
       // WebSocket handshake. It is unrelated to REST history quota accounting.
@@ -70,19 +75,24 @@ test("public history cannot invoke Ambient, while maintenance backfill still imp
   const empty = await request(port, "/api/history?endDate=2000-01-01");
   assert.equal(empty.body.count, 0);
   assert.equal(deviceCalls, 1);
-  assert.equal(historyCalls, 0);
+  assert.equal(historyCursors.length, 0);
 
-  const accepted = await request(port, "/api/admin/backfill?days=1", "POST");
+  const accepted = await request(port, "/api/admin/backfill?days=2", "POST");
   assert.equal(accepted.status, 202);
+  let backfill;
   await until(async () => {
     const result = await request(port, "/api/admin");
-    return historyCalls === 1 && result.body.backfill.running === false;
+    backfill = result.body.backfill;
+    return !backfill.running;
   });
+  assert.equal(backfill.lastError, null);
+  assert.equal(backfill.oldestReadingAt, new Date(older).toISOString());
+  assert.ok(backfill.completedAt);
   const imported = await request(port, "/api/history?limit=96&source=local");
-  assert.equal(imported.body.count, 2);
-  assert.equal(historyCalls, 1);
-  const start = new Date(now - 2 * 86400000 - 1).toISOString();
-  const end = new Date(now - 86400000).toISOString();
+  assert.equal(imported.body.count, 3);
+  assert.deepEqual(historyCursors, [now - 1, recent - 1, recent - 1 - day]);
+  const start = new Date(older - 1).toISOString();
+  const end = new Date(now - day).toISOString();
   const analytics = await request(port, `/api/analytics?mac=fixture&startDate=${start}&endDate=${end}`);
   assert.equal(analytics.status, 200);
   assert.equal(analytics.body.current.maximumTempf, 60);
@@ -111,7 +121,7 @@ function request(port, url, method = "GET") {
 }
 
 async function until(predicate) {
-  for (let index = 0; index < 100; index += 1) {
+  for (let index = 0; index < 200; index += 1) {
     if (await predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
