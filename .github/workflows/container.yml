@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE_NAME: ghcr.io/ltrain-7/ws2000-weather-dashboard
+
 jobs:
   build:
     if: github.event_name != 'pull_request'
@@ -20,6 +23,8 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,20 +46,21 @@ jobs:
         id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/ltrain-7/ws2000-weather-dashboard
+          images: ${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=tag
-            type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build and publish
+      - name: Build and push candidate or edge image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          push: true
+          # Release builds are addressable by digest before any release tags are published.
+          push: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          outputs: ${{ startsWith(github.ref, 'refs/tags/v') && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE_NAME) || '' }}
           platforms: linux/amd64,linux/arm64,linux/arm/v7
-          tags: ${{ steps.metadata.outputs.tags }}
+          tags: ${{ !startsWith(github.ref, 'refs/tags/v') && steps.metadata.outputs.tags || '' }}
           labels: ${{ steps.metadata.outputs.labels }}
           build-args: |
             APP_REVISION=${{ github.sha }}
@@ -66,7 +72,7 @@ jobs:
       - name: Attest published image provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/ltrain-7/ws2000-weather-dashboard
+          subject-name: ${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
@@ -95,42 +101,54 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Select published tag
-        id: image
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "name=ghcr.io/ltrain-7/ws2000-weather-dashboard:stable" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=ghcr.io/ltrain-7/ws2000-weather-dashboard:edge" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Check out source for browser tests
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.platform == 'linux/amd64'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Verify container health
+      - name: Set up Node.js
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.platform == 'linux/amd64'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install browser-test dependencies
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.platform == 'linux/amd64'
+        run: npm ci --ignore-scripts
+
+      - name: Smoke-test the built image by digest
         env:
-          IMAGE: ${{ steps.image.outputs.name }}
+          IMAGE: ${{ env.IMAGE_NAME }}@${{ needs.build.outputs.digest }}
           PLATFORM: ${{ matrix.platform }}
+          BROWSER_SMOKE: ${{ startsWith(github.ref, 'refs/tags/v') && matrix.platform == 'linux/amd64' }}
         shell: bash
         run: |
           set -euo pipefail
           docker pull --platform "$PLATFORM" "$IMAGE"
           container="ws2000-smoke-${PLATFORM//\//-}"
-          docker run -d --name "$container" --platform "$PLATFORM" "$IMAGE"
+          port_args=()
+          if [[ "$BROWSER_SMOKE" == true ]]; then port_args+=(-p 127.0.0.1:3100:3000); fi
+          docker run -d --name "$container" --platform "$PLATFORM" "${port_args[@]}" "$IMAGE"
           trap 'docker logs "$container"; docker rm -f "$container"' EXIT
+          healthy=false
           for attempt in {1..30}; do
             status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
-            if [[ "$status" == healthy ]]; then
-              exit 0
-            fi
-            if [[ "$status" == running ]] && docker exec "$container" \
-              node -e "Promise.all(['/api/health','/api/admin','/manifest.webmanifest'].map(p=>fetch('http://127.0.0.1:3000'+p).then(r=>{if(!r.ok)throw Error(p)}))).then(()=>process.exit(0)).catch(()=>process.exit(1))"; then
-              exit 0
+            if [[ "$status" == healthy ]] || { [[ "$status" == running ]] && docker exec "$container" \
+              node -e "Promise.all(['/api/health','/api/admin','/manifest.webmanifest'].map(p=>fetch('http://127.0.0.1:3000'+p).then(r=>{if(!r.ok)throw Error(p)}))).then(()=>process.exit(0)).catch(()=>process.exit(1))"; }; then
+              healthy=true
+              break
             fi
             if [[ "$status" == unhealthy || "$status" == exited ]]; then
               exit 1
             fi
             sleep 3
           done
-          exit 1
+          [[ "$healthy" == true ]]
+          if [[ "$BROWSER_SMOKE" == true ]]; then
+            BROWSER_TEST_BASE_URL=http://127.0.0.1:3100 \
+              CHROME_PATH="$(command -v google-chrome)" \
+              npm run test:browser
+          fi
 
   pull-request-smoke:
     if: github.event_name == 'pull_request'
@@ -191,7 +209,35 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
     steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Sign in to GitHub Container Registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the tested digest to the version and stable tags
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools create --prefer-index=false \
+            --tag "$IMAGE_NAME:$GITHUB_REF_NAME" --tag "$IMAGE_NAME:stable" "$IMAGE_NAME@$DIGEST"
+          for tag in "$GITHUB_REF_NAME" stable; do
+            actual="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE_NAME:$tag")"
+            if [[ "$actual" != "$DIGEST" ]]; then
+              echo "::error::Image tag $tag resolved to $actual instead of $DIGEST"
+              exit 1
+            fi
+          done
+
       - name: Create GitHub release with generated notes
         env:
           GH_TOKEN: ${{ github.token }}
