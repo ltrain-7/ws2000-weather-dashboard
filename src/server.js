@@ -333,6 +333,12 @@ async function handleApi(req, res, requestUrl) {
     return;
   }
 
+  if (req.method === "GET" && requestUrl.pathname === "/api/forecast/temperature-band") {
+    if (!authorizePublicQuery(req, res)) return;
+    sendJson(res, 200, await forecastService.getTemperatureBand());
+    return;
+  }
+
   if (req.method === "GET" && requestUrl.pathname === "/api/analytics") {
     if (!authorizePublicQuery(req, res)) return;
     sendJson(res, 200, analyticsResponse(requestUrl));
@@ -1114,9 +1120,11 @@ async function runBackup(reason) {
 }
 
 async function runBackfill(macAddress, days) {
-  const cutoff = Date.now() - days * 86400000;
+  const dayMs = 86400000;
+  const now = Date.now();
+  const cutoff = now - days * dayMs;
   const stats = storage.getReadingStats(macAddress);
-  let oldest = stats.firstReadingAt ? Date.parse(stats.firstReadingAt) : Date.now();
+  const oldest = stats.firstReadingAt ? Date.parse(stats.firstReadingAt) : now;
   let cursor = oldest - 1;
   state.backfill = {
     running: true,
@@ -1127,26 +1135,29 @@ async function runBackfill(macAddress, days) {
     completedAt: null
   };
   try {
-    while (oldest > cutoff) {
+    while (cursor >= cutoff) {
       const history = await fetchDeviceHistory(macAddress, apiKeyByMac.get(macAddress) || API_KEYS[0], {
         limit: 288,
         endDate: new Date(cursor).toISOString()
       });
-      const timestamps = [];
-      for (const item of history || []) {
-        const sanitized = sanitizeData({ ...item, macAddress }, macAddress);
-        persistReading(sanitized, "ambient-backfill");
-        const timestamp = Number(sanitized.dateutc) || Date.parse(sanitized.date || "");
-        if (Number.isFinite(timestamp)) timestamps.push(timestamp);
+      if (history.length === 0) {
+        // An empty 24-hour window can still have older observations behind it.
+        cursor -= dayMs;
+      } else {
+        const timestamps = [];
+        for (const item of history) {
+          const sanitized = sanitizeData({ ...item, macAddress }, macAddress);
+          persistReading(sanitized, "ambient-backfill");
+          const timestamp = Number(sanitized.dateutc) || Date.parse(sanitized.date || "");
+          if (Number.isFinite(timestamp) && timestamp <= cursor) timestamps.push(timestamp);
+        }
+        if (!timestamps.length) throw new Error("Ambient history returned no readings at or before the requested end date.");
+        const nextOldest = Math.min(...timestamps);
+        cursor = nextOldest - 1;
+        state.backfill.pages += 1;
+        state.backfill.oldestReadingAt = new Date(nextOldest).toISOString();
       }
-      if (!timestamps.length) break;
-      const nextOldest = Math.min(...timestamps);
-      if (nextOldest >= oldest) break;
-      oldest = nextOldest;
-      cursor = oldest - 1;
-      state.backfill.pages += 1;
-      state.backfill.oldestReadingAt = new Date(oldest).toISOString();
-      if (oldest > cutoff) await sleep(2200);
+      if (cursor >= cutoff) await sleep(2200);
     }
     state.backfill.completedAt = new Date().toISOString();
   } catch (error) {
