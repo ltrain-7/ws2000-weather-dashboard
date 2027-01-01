@@ -1,6 +1,6 @@
 {
   "name": "ws2000-weather-dashboard",
-  "version": "1.13.4",
+  "version": "1.13.5",
   "description": "Portable, low-resource dashboard for Ambient Weather WS-2000 stations.",
   "main": "src/server.js",
   "scripts": {
