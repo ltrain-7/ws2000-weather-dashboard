@@ -343,12 +343,12 @@ h2 { font-size: 1.08rem; }
   color: var(--aqi-text);
   font-weight: 750;
 }
-.aqi-label[data-aqi-category="good"] { --aqi-background: var(--aqi-good-background); --aqi-text: #175326; }
-.aqi-label[data-aqi-category="moderate"] { --aqi-background: var(--aqi-moderate-background); --aqi-text: #594200; }
-.aqi-label[data-aqi-category="sensitive"] { --aqi-background: var(--aqi-sensitive-background); --aqi-text: #713600; }
-.aqi-label[data-aqi-category="unhealthy"] { --aqi-background: var(--aqi-unhealthy-background); --aqi-text: #7e2020; }
-.aqi-label[data-aqi-category="very-unhealthy"] { --aqi-background: var(--aqi-very-unhealthy-background); --aqi-text: #57256c; }
-.aqi-label[data-aqi-category="hazardous"] { --aqi-background: var(--aqi-hazardous-background); --aqi-text: #671c3c; }
+[data-aqi-category="good"] { --aqi-background: var(--aqi-good-background); --aqi-text: #175326; }
+[data-aqi-category="moderate"] { --aqi-background: var(--aqi-moderate-background); --aqi-text: #594200; }
+[data-aqi-category="sensitive"] { --aqi-background: var(--aqi-sensitive-background); --aqi-text: #713600; }
+[data-aqi-category="unhealthy"] { --aqi-background: var(--aqi-unhealthy-background); --aqi-text: #7e2020; }
+[data-aqi-category="very-unhealthy"] { --aqi-background: var(--aqi-very-unhealthy-background); --aqi-text: #57256c; }
+[data-aqi-category="hazardous"] { --aqi-background: var(--aqi-hazardous-background); --aqi-text: #671c3c; }
 .pm25-chart-reference { flex-basis: 100%; }
 
 .more-conditions { margin-bottom: 16px; }
@@ -441,6 +441,7 @@ h2 { font-size: 1.08rem; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; min-height: 22px; margin-top: 8px; color: var(--muted); font-size: 0.78rem; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .legend-swatch { width: 22px; height: 3px; border-radius: 2px; background: var(--teal); }
+.legend-swatch[data-aqi-category] { background: var(--aqi-background); }
 .legend-swatch.previous { background: repeating-linear-gradient(90deg, #707c7f 0 6px, transparent 6px 10px); }
 .chart-message { min-height: 20px; margin: 4px 0; color: var(--muted); font-size: 0.86rem; }
 .chart-summary { margin: 4px 0 0; font-size: 0.9rem; }
