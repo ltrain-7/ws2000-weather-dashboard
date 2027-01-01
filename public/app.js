@@ -689,10 +689,7 @@ function render() {
   els.dewPointValue.textContent = formatTemp(data.dewPoint);
   els.batteryValue.textContent = formatBattery(data.battout);
   renderAccessorySensors(data);
-  const direction = compassText(data.winddir);
-  els.windDirectionValue.textContent = direction;
-  els.compass.setAttribute("aria-label", Number.isFinite(Number(data.winddir)) ? `Wind direction ${direction}, ${Math.round(Number(data.winddir))} degrees` : "Wind direction unavailable");
-  els.compassNeedle.style.transform = `rotate(${Number(data.winddir || 0)}deg)`;
+  renderCompass(data.winddir);
   renderHealth();
 }
 
@@ -712,11 +709,26 @@ function renderEmpty() {
   els.dewPointValue.textContent = "--";
   els.batteryValue.textContent = "--";
   renderAccessorySensors();
-  els.windDirectionValue.textContent = "--";
-  els.compass.setAttribute("aria-label", "Wind direction unavailable");
-  els.compassNeedle.style.transform = "rotate(0deg)";
+  renderCompass();
   els.updatedAt.textContent = "--";
   renderHealth();
+}
+
+function renderCompass(reading) {
+  const degrees = typeof reading === "string" && reading.trim() ? Number(reading) : reading;
+  const available = Number.isFinite(degrees) && degrees >= 0 && degrees <= 360;
+  if (!available) {
+    els.windDirectionValue.textContent = "--";
+    els.compass.setAttribute("aria-label", "Wind direction unavailable");
+    els.compassNeedle.hidden = true;
+    return;
+  }
+
+  const direction = compassText(degrees);
+  els.windDirectionValue.textContent = direction;
+  els.compass.setAttribute("aria-label", `Wind direction ${direction}, ${Math.round(degrees)} degrees`);
+  els.compassNeedle.style.transform = `rotate(${degrees}deg)`;
+  els.compassNeedle.hidden = false;
 }
 
 function renderAccessorySensors(data = {}) {
@@ -1273,8 +1285,6 @@ function formatValue(value) {
 }
 
 function compassText(degrees) {
-  const value = Number(degrees);
-  if (!Number.isFinite(value)) return "--";
   const directions = [
     "N",
     "NNE",
@@ -1293,7 +1303,7 @@ function compassText(degrees) {
     "NW",
     "NNW"
   ];
-  return directions[Math.round(value / 22.5) % 16];
+  return directions[Math.round(degrees / 22.5) % 16];
 }
 
 function formatTime(value) {

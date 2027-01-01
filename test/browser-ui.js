@@ -23,7 +23,7 @@ const latest = {
   uv: 3,
   dewPoint: 61,
   battout: 1,
-  winddir: 180,
+  winddir: 0,
   pm25: 0,
   pm25_24h: 12.2,
   aqi_pm25: 0,
@@ -70,7 +70,7 @@ async function testDashboardInteractions(browser) {
         targetMac: stationMac,
         devices: [
           { macAddress: stationMac, info: { name: "Browser Test Station" }, lastData: latest },
-          { macAddress: stationWithoutSensors, info: { name: "Station without accessory sensors" }, lastData: { dateutc: now, pm25_in: 42 } }
+          { macAddress: stationWithoutSensors, info: { name: "Station without accessory sensors" }, lastData: { dateutc: now, winddir: null, pm25_in: 42 } }
         ],
         latest: [latest],
         stationHealth: [{ macAddress: stationMac, status: "online", batteryLow: false }],
@@ -195,10 +195,22 @@ async function testDashboardInteractions(browser) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The row should not widen the page.");
   assert.match(await page.locator("#outdoorAirQualityCard").innerText(), /0 µg\/m³[\s\S]*PM2\.5 AQI 0[\s\S]*24h avg 12\.2 µg\/m³/);
   assert.match(await page.locator("#lightningCard").innerText(), /0 today[\s\S]*Last strike .+ · 5 mi/);
+  const compass = page.locator("#compass");
+  const needle = page.locator("#compassNeedle");
+  const direction = page.locator("#windDirectionValue");
+  assert.equal(await page.getByRole("img", { name: "Wind direction N, 0 degrees" }).count(), 1);
+  assert.equal(await direction.innerText(), "N");
+  assert.equal(await compass.getAttribute("aria-label"), "Wind direction N, 0 degrees");
+  assert.equal(await needle.isVisible(), true);
   await page.locator("#stationSelect").selectOption(stationWithoutSensors);
+  assert.equal(await direction.innerText(), "--");
+  assert.equal(await compass.getAttribute("aria-label"), "Wind direction unavailable");
+  assert.equal(await page.getByRole("img", { name: "Wind direction unavailable" }).count(), 1);
+  assert.equal(await needle.isVisible(), false);
   assert.equal(await page.locator("#outdoorAirQualityCard").isVisible(), false);
   assert.equal(await page.locator("#lightningCard").isVisible(), false);
   await page.locator("#stationSelect").selectOption(stationMac);
+  assert.equal(await needle.isVisible(), true);
 
   await page.getByRole("tab", { name: "Air quality", exact: true }).click();
   await page.getByRole("img", { name: /Outdoor PM2\.5 history chart/ }).waitFor();
