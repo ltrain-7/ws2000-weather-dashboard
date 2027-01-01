@@ -5,6 +5,21 @@ const baseUrl = process.env.BROWSER_TEST_BASE_URL || "http://127.0.0.1:3100";
 const chromePath = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 const stationMac = "browser-test-station";
 const stationWithoutSensors = "browser-test-station-without-sensors";
+const aqiCases = [
+  [50, "good", "Good"],
+  ["51", "moderate", "Moderate"],
+  [100, "moderate", "Moderate"],
+  [101, "sensitive", "Unhealthy for sensitive groups"],
+  [150, "sensitive", "Unhealthy for sensitive groups"],
+  [151, "unhealthy", "Unhealthy"],
+  [200, "unhealthy", "Unhealthy"],
+  [201, "very-unhealthy", "Very unhealthy"],
+  [300, "very-unhealthy", "Very unhealthy"],
+  [301, "hazardous", "Hazardous"],
+  [null],
+  [-1],
+  ["  "]
+];
 const now = Date.now();
 const latest = {
   macAddress: stationMac,
@@ -70,7 +85,12 @@ async function testDashboardInteractions(browser) {
         targetMac: stationMac,
         devices: [
           { macAddress: stationMac, info: { name: "Browser Test Station" }, lastData: latest },
-          { macAddress: stationWithoutSensors, info: { name: "Station without accessory sensors" }, lastData: { dateutc: now, winddir: null, pm25_in: 42 } }
+          { macAddress: stationWithoutSensors, info: { name: "Station without accessory sensors" }, lastData: { dateutc: now, winddir: null, pm25_in: 42 } },
+          ...aqiCases.map(([value], index) => ({
+            macAddress: `aqi-test-${index}`,
+            info: { name: `AQI test ${index}` },
+            lastData: { dateutc: now, pm25: 12.3, aqi_pm25: value }
+          }))
         ],
         latest: [latest],
         stationHealth: [{ macAddress: stationMac, status: "online", batteryLow: false }],
@@ -193,7 +213,7 @@ async function testDashboardInteractions(browser) {
   assert.equal(new Set(cardPositions).size, 1, "Condition cards should stay in one row.");
   assert.ok(await conditions.evaluate((row) => row.scrollWidth > row.clientWidth), "The row should scroll on mobile.");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "The row should not widen the page.");
-  assert.match(await page.locator("#outdoorAirQualityCard").innerText(), /0 µg\/m³[\s\S]*PM2\.5 AQI 0[\s\S]*24h avg 12\.2 µg\/m³/);
+  assert.match(await page.locator("#outdoorAirQualityCard").innerText(), /PM2\.5 concentration[\s\S]*0 µg\/m³[\s\S]*PM2\.5 AQI 0 · Good[\s\S]*24h avg 12\.2 µg\/m³/);
   assert.match(await page.locator("#lightningCard").innerText(), /0 today[\s\S]*Last strike .+ · 5 mi/);
   const compass = page.locator("#compass");
   const needle = page.locator("#compassNeedle");
@@ -211,6 +231,22 @@ async function testDashboardInteractions(browser) {
   assert.equal(await page.locator("#lightningCard").isVisible(), false);
   await page.locator("#stationSelect").selectOption(stationMac);
   assert.equal(await needle.isVisible(), true);
+
+  const aqiLabel = page.locator("#outdoorAqiValue");
+  const badgeColors = new Set();
+  for (const [index, [value, category, label]] of aqiCases.entries()) {
+    await page.locator("#stationSelect").selectOption(`aqi-test-${index}`);
+    assert.equal(await page.locator("#outdoorPm25Value").innerText(), "12.3 µg/m³");
+    if (category) {
+      assert.equal(await aqiLabel.innerText(), `PM2.5 AQI ${value} · ${label}`);
+      assert.equal(await aqiLabel.getAttribute("data-aqi-category"), category);
+      badgeColors.add(await aqiLabel.evaluate((badge) => getComputedStyle(badge).backgroundColor));
+    } else {
+      assert.equal(await aqiLabel.isVisible(), false);
+    }
+  }
+  assert.equal(badgeColors.size, 6, "Every AQI category should have a distinct background.");
+  await page.locator("#stationSelect").selectOption(stationMac);
 
   await page.getByRole("tab", { name: "Air quality", exact: true }).click();
   await page.getByRole("img", { name: /Outdoor PM2\.5 history chart/ }).waitFor();
