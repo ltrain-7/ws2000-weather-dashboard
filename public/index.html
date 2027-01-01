@@ -54,6 +54,15 @@
         <button id="reloadUpdate" class="icon-button" type="button">Reload now</button>
       </section>
 
+      <section id="weatherAlerts" class="weather-alerts" aria-labelledby="weatherAlertsTitle" hidden>
+        <div class="weather-alerts-header">
+          <h2 id="weatherAlertsTitle">NOAA weather alerts</h2>
+          <a href="https://www.weather.gov/" target="_blank" rel="noopener noreferrer">National Weather Service</a>
+        </div>
+        <p id="weatherAlertsStatus" role="status"></p>
+        <div id="weatherAlertsList"></div>
+      </section>
+
       <div class="layout-toolbar">
         <button id="customizeDashboard" class="layout-customize" type="button" aria-expanded="false" aria-controls="layoutEditor">Customize dashboard</button>
         <p id="layoutStatus" class="visually-hidden" aria-live="polite"></p>
