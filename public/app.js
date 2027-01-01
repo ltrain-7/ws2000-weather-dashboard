@@ -101,6 +101,16 @@ const metricConfig = {
   lightning_day: { label: "Lightning strikes today", unit: "strikes", color: "#7652a0" }
 };
 
+// U.S. EPA AQI categories: https://www.airnow.gov/aqi/aqi-basics/
+const aqiCategories = [
+  { maximum: 50, key: "good", label: "Good" },
+  { maximum: 100, key: "moderate", label: "Moderate" },
+  { maximum: 150, key: "sensitive", label: "Unhealthy for sensitive groups" },
+  { maximum: 200, key: "unhealthy", label: "Unhealthy" },
+  { maximum: 300, key: "very-unhealthy", label: "Very unhealthy" },
+  { maximum: Infinity, key: "hazardous", label: "Hazardous" }
+];
+
 document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
@@ -735,11 +745,14 @@ function renderAccessorySensors(data = {}) {
   const { pm25, pm25_24h, aqi_pm25, lightning_day, lightning_time, lightning_distance } = data;
   const hasPm25 = hasNumericValue(pm25);
   const hasAverage = hasNumericValue(pm25_24h);
-  const hasAqi = hasNumericValue(aqi_pm25);
-  els.outdoorAirQualityCard.hidden = !(hasPm25 || hasAverage || hasAqi);
+  const rawAqi = typeof aqi_pm25 === "string" && aqi_pm25.trim() ? Number(aqi_pm25) : aqi_pm25;
+  const aqi = Number.isFinite(rawAqi) && rawAqi >= 0 ? Math.round(rawAqi) : null;
+  const category = aqi === null ? null : aqiCategories.find(({ maximum }) => aqi <= maximum);
+  els.outdoorAirQualityCard.hidden = !(hasPm25 || hasAverage || category);
   els.outdoorPm25Value.textContent = hasPm25 ? formatUnitValue(pm25, "µg/m³") : "--";
-  els.outdoorAqiValue.hidden = !hasAqi;
-  els.outdoorAqiValue.textContent = hasAqi ? `PM2.5 AQI ${formatValue(aqi_pm25)}` : "";
+  els.outdoorAqiValue.hidden = !category;
+  els.outdoorAqiValue.textContent = category ? `PM2.5 AQI ${aqi} · ${category.label}` : "";
+  els.outdoorAqiValue.dataset.aqiCategory = category?.key || "";
   els.outdoorPm25Average.hidden = !hasAverage;
   els.outdoorPm25Average.textContent = hasAverage ? `24h avg ${formatUnitValue(pm25_24h, "µg/m³")}` : "";
 

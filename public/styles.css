@@ -305,6 +305,21 @@ h2 { font-size: 1.08rem; }
 .metric-label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 0.76rem; font-weight: 850; text-transform: uppercase; }
 .metric-card strong { display: block; margin-bottom: 6px; font-size: clamp(1.3rem, 2.5vw, 1.8rem); line-height: 1.05; overflow-wrap: anywhere; }
 .metric-card small { display: block; }
+.metric-card .aqi-label {
+  width: fit-content;
+  margin: 5px 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--aqi-background);
+  color: var(--aqi-text);
+  font-weight: 750;
+}
+.aqi-label[data-aqi-category="good"] { --aqi-background: #d6f2d9; --aqi-text: #175326; }
+.aqi-label[data-aqi-category="moderate"] { --aqi-background: #fff1ad; --aqi-text: #594200; }
+.aqi-label[data-aqi-category="sensitive"] { --aqi-background: #ffe4c6; --aqi-text: #713600; }
+.aqi-label[data-aqi-category="unhealthy"] { --aqi-background: #ffdddd; --aqi-text: #7e2020; }
+.aqi-label[data-aqi-category="very-unhealthy"] { --aqi-background: #eddcf7; --aqi-text: #57256c; }
+.aqi-label[data-aqi-category="hazardous"] { --aqi-background: #f2d4e1; --aqi-text: #671c3c; }
 
 .more-conditions { margin-bottom: 16px; }
 .more-conditions > summary, .history-options > summary, .chart-data-details > summary {
