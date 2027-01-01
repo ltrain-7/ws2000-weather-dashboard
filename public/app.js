@@ -1183,7 +1183,7 @@ function renderChartLegend(metric, hasPrevious) {
     reference.textContent = "Shading uses EPA 24-hour PM2.5 concentration ranges for reference. The plotted readings are in µg/m³.";
     els.chartLegend.append(reference);
     els.chartLegend.insertAdjacentHTML("beforeend", aqiCategories.map(({ key, label }) =>
-      `<span class="legend-item"><span class="legend-swatch" style="background:var(--aqi-${key}-background)"></span>${label}</span>`
+      `<span class="legend-item"><span class="legend-swatch" data-aqi-category="${key}"></span>${label}</span>`
     ).join(""));
   }
 }

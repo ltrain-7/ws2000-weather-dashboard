@@ -275,6 +275,20 @@ async function testDashboardInteractions(browser) {
   await page.getByRole("img", { name: /Outdoor PM2\.5 history chart/ }).waitFor();
   await page.getByText(/Outdoor PM2\.5: 2 plotted values.*minimum 0 µg\/m³, maximum 15\.4 µg\/m³/i).waitFor();
   await page.locator("#chartLegend").getByText(/EPA 24-hour PM2\.5/).waitFor();
+  const swatches = await page.locator("#chartLegend .legend-item").evaluateAll((items) =>
+    items.slice(1).map((item) => ({
+      label: item.textContent.trim(),
+      color: getComputedStyle(item.querySelector(".legend-swatch")).backgroundColor
+    }))
+  );
+  assert.deepEqual(swatches, [
+    { label: "Good", color: "rgb(214, 242, 217)" },
+    { label: "Moderate", color: "rgb(255, 241, 173)" },
+    { label: "Unhealthy for sensitive groups", color: "rgb(255, 228, 198)" },
+    { label: "Unhealthy", color: "rgb(255, 221, 221)" },
+    { label: "Very unhealthy", color: "rgb(237, 220, 247)" },
+    { label: "Hazardous", color: "rgb(242, 212, 225)" }
+  ]);
   const airQualityColors = await page.locator("#historyChart").evaluate((canvas) => {
     const height = canvas.getBoundingClientRect().height;
     const ratio = window.devicePixelRatio;
