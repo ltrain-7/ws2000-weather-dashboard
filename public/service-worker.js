@@ -1,5 +1,5 @@
-const CACHE_NAME = "ws2000-v1.13.4";
-const STATIC_ASSETS = ["/", "/index.html", "/styles.css?v=1.13.4", "/history-time.js?v=1.13.4", "/insights.js?v=1.13.4", "/forecast.js?v=1.13.4", "/layout.js?v=1.13.4", "/app.js?v=1.13.4", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "ws2000-v1.13.5";
+const STATIC_ASSETS = ["/", "/index.html", "/styles.css?v=1.13.5", "/history-time.js?v=1.13.5", "/insights.js?v=1.13.5", "/forecast.js?v=1.13.5", "/layout.js?v=1.13.5", "/app.js?v=1.13.5", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
