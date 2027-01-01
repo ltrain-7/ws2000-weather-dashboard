@@ -7,7 +7,7 @@ const { createAmbientRestClient } = require("./ambient-rest");
 const { EventClient } = require("./event-client");
 const { createDeploymentStatus } = require("./deployment-status");
 const { createUpdateStatus } = require("./update-status");
-const { createForecastService } = require("./forecast");
+const { createForecastService, createNwsAlertsService } = require("./forecast");
 const { createHttpResponder } = require("./http-response");
 const { RequestRateLimiter } = require("./rate-limit");
 const { createWeatherStore } = require("./storage");
@@ -68,6 +68,7 @@ const BACKUP_RETENTION_DAYS = clamp(numberFromEnv("BACKUP_RETENTION_DAYS", 90), 
 const BACKUP_MAX_FILES = clamp(numberFromEnv("BACKUP_MAX_FILES", 12), 0, 1000);
 const STATION_STALE_MINUTES = clamp(numberFromEnv("STATION_STALE_MINUTES", 15), 2, 1440);
 const FORECAST_ENABLED = booleanFromEnv("FORECAST_ENABLED", true);
+const NWS_ALERTS_ENABLED = booleanFromEnv("NWS_ALERTS_ENABLED", true);
 const FORECAST_DAYS = clamp(numberFromEnv("FORECAST_DAYS", 5), 3, 7);
 const FORECAST_REFRESH_MINUTES = clamp(numberFromEnv("FORECAST_REFRESH_MINUTES", 60), 15, 360);
 const PUBLIC_REFRESH_COOLDOWN_MS = clamp(
@@ -131,15 +132,23 @@ const deploymentStatus = createDeploymentStatus({
   packageInfo: PACKAGE,
   startedAt: STARTED_AT
 });
-const forecastService = createForecastService({
-  enabled: FORECAST_ENABLED,
+const forecastLocation = {
   latitude: clean(process.env.FORECAST_LATITUDE),
   longitude: clean(process.env.FORECAST_LONGITUDE),
-  locationName: clean(process.env.FORECAST_LOCATION_NAME),
+  locationName: clean(process.env.FORECAST_LOCATION_NAME)
+};
+const forecastService = createForecastService({
+  ...forecastLocation,
+  enabled: FORECAST_ENABLED,
   timezone: STATION_TIMEZONE,
   days: FORECAST_DAYS,
   cacheTtlMs: FORECAST_REFRESH_MINUTES * 60 * 1000,
   origin: clean(process.env.FORECAST_ORIGIN) || undefined
+});
+const nwsAlertsService = createNwsAlertsService({
+  ...forecastLocation,
+  enabled: NWS_ALERTS_ENABLED,
+  origin: clean(process.env.NWS_ALERTS_ORIGIN) || undefined
 });
 
 const state = {
@@ -308,7 +317,8 @@ async function handleApi(req, res, requestUrl) {
       historyLimit: HISTORY_LIMIT,
       historyMaxPoints: HISTORY_MAX_POINTS,
       stationTimezone: STATION_TIMEZONE,
-      forecastEnabled: FORECAST_ENABLED
+      forecastEnabled: FORECAST_ENABLED,
+      nwsAlertsEnabled: NWS_ALERTS_ENABLED
     });
     return;
   }
@@ -342,6 +352,12 @@ async function handleApi(req, res, requestUrl) {
   if (req.method === "GET" && requestUrl.pathname === "/api/analytics") {
     if (!authorizePublicQuery(req, res)) return;
     sendJson(res, 200, analyticsResponse(requestUrl));
+    return;
+  }
+
+  if (req.method === "GET" && requestUrl.pathname === "/api/weather-alerts") {
+    if (!authorizePublicQuery(req, res)) return;
+    sendJson(res, 200, await nwsAlertsService.getAlerts(), { "cache-control": "no-store" });
     return;
   }
 
@@ -663,6 +679,7 @@ function upsertDevice(device) {
   if (!device || !device.macAddress) return;
 
   forecastService.useDevice(device);
+  nwsAlertsService.useDevice(device);
 
   const existing = devicesByMac.get(device.macAddress) || {};
   const merged = {

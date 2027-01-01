@@ -67,6 +67,7 @@ async function testDashboardInteractions(browser) {
   const page = await context.newPage();
   let lastHistoryRequest = null;
   let ensembleAvailable = true;
+  let alertsAvailable = true;
 
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -76,7 +77,8 @@ async function testDashboardInteractions(browser) {
         historyLimit: 96,
         historyMaxPoints: 480,
         stationTimezone: "America/New_York",
-        forecastEnabled: true
+        forecastEnabled: true,
+        nwsAlertsEnabled: true
       });
     }
     if (url.pathname === "/api/latest") {
@@ -96,6 +98,19 @@ async function testDashboardInteractions(browser) {
         stationHealth: [{ macAddress: stationMac, status: "online", batteryLow: false }],
         realtime: { status: "live" },
         rest: { status: "ok" }
+      });
+    }
+    if (url.pathname === "/api/weather-alerts") {
+      if (!alertsAvailable) return json(route, { available: false, reason: "provider-unavailable" });
+      return json(route, {
+        available: true,
+        locationName: "Browser Test Station",
+        alerts: [{
+          event: "Flood Warning",
+          description: "<strong>Flooding is expected.</strong>",
+          instruction: "Move to higher ground.",
+          expires: new Date(now + 3600000).toISOString()
+        }]
       });
     }
     if (url.pathname === "/api/forecast") {
@@ -171,6 +186,11 @@ async function testDashboardInteractions(browser) {
 
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Browser Test Station", exact: true }).waitFor();
+  const weatherAlerts = page.getByRole("region", { name: "NOAA weather alerts" });
+  await weatherAlerts.getByText("Alerts for Browser Test Station").waitFor();
+  await weatherAlerts.getByText(/Flood Warning/).click();
+  await weatherAlerts.getByText("<strong>Flooding is expected.</strong>", { exact: true }).waitFor();
+  await weatherAlerts.getByText("Move to higher ground.", { exact: true }).waitFor();
   assert.match(await page.locator("#forecastGrid").innerText(), /Today[\s\S]*Partly cloudy[\s\S]*78° \/ 61°[\s\S]*42% rain/);
   const band = page.locator("#forecastTemperatureBand");
   await band.waitFor();
@@ -195,12 +215,15 @@ async function testDashboardInteractions(browser) {
   assert.match(await hour.getAttribute("aria-valuetext"), /58°F to 63°F/);
 
   ensembleAvailable = false;
+  alertsAvailable = false;
   const ensembleFailed = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/api/forecast/temperature-band") });
   await page.reload({ waitUntil: "domcontentloaded" });
   await ensembleFailed;
   await page.getByRole("heading", { name: "Browser Test Station", exact: true }).waitFor();
   assert.match(await page.locator("#forecastGrid").innerText(), /78° \/ 61°/);
   assert.equal(await band.isVisible(), false);
+  await weatherAlerts.getByText("National Weather Service alerts are temporarily unavailable.").waitFor();
+  assert.equal(await weatherAlerts.getByText(/Flood Warning/).count(), 0);
   await page.getByRole("button", { name: "Last 24 hours", exact: true }).click();
   await page.getByRole("heading", { name: "Last 24 hours", exact: true }).waitFor();
 
@@ -251,6 +274,19 @@ async function testDashboardInteractions(browser) {
   await page.getByRole("tab", { name: "Air quality", exact: true }).click();
   await page.getByRole("img", { name: /Outdoor PM2\.5 history chart/ }).waitFor();
   await page.getByText(/Outdoor PM2\.5: 2 plotted values.*minimum 0 µg\/m³, maximum 15\.4 µg\/m³/i).waitFor();
+  await page.locator("#chartLegend").getByText(/EPA 24-hour PM2\.5/).waitFor();
+  const airQualityColors = await page.locator("#historyChart").evaluate((canvas) => {
+    const height = canvas.getBoundingClientRect().height;
+    const ratio = window.devicePixelRatio;
+    const bottom = -15.4 * 0.12;
+    const top = 15.4 - bottom;
+    const colorAt = (value) => {
+      const y = 20 + (height - 54) * (top - value) / (top - bottom);
+      return [...canvas.getContext("2d").getImageData(Math.round(80 * ratio), Math.round(y * ratio), 1, 1).data];
+    };
+    return [colorAt(5), colorAt(12)];
+  });
+  assert.deepEqual(airQualityColors, [[214, 242, 217, 255], [255, 241, 173, 255]]);
   await page.getByRole("tab", { name: "Air quality", exact: true }).press("ArrowRight");
   await page.getByRole("tab", { name: "Lightning", selected: true }).waitFor();
   await page.getByText(/Lightning strikes today: 2 plotted values.*minimum 0 strikes, maximum 3 strikes/i).waitFor();

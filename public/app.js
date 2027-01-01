@@ -27,6 +27,8 @@ const dashboardLayout = window.WeatherDashboardLayout;
 
 let chartModel = null;
 let forecastBand = null;
+let alertsLoading = false;
+let renderedAlerts = "";
 
 const els = {
   stationSelect: document.getElementById("stationSelect"),
@@ -46,6 +48,9 @@ const els = {
   healthBanner: document.getElementById("healthBanner"),
   healthTitle: document.getElementById("healthTitle"),
   healthDetail: document.getElementById("healthDetail"),
+  weatherAlerts: document.getElementById("weatherAlerts"),
+  weatherAlertsStatus: document.getElementById("weatherAlertsStatus"),
+  weatherAlertsList: document.getElementById("weatherAlertsList"),
   temperatureValue: document.getElementById("temperatureValue"),
   feelsLikeValue: document.getElementById("feelsLikeValue"),
   humidityValue: document.getElementById("humidityValue"),
@@ -103,12 +108,12 @@ const metricConfig = {
 
 // U.S. EPA AQI categories: https://www.airnow.gov/aqi/aqi-basics/
 const aqiCategories = [
-  { maximum: 50, key: "good", label: "Good" },
-  { maximum: 100, key: "moderate", label: "Moderate" },
-  { maximum: 150, key: "sensitive", label: "Unhealthy for sensitive groups" },
-  { maximum: 200, key: "unhealthy", label: "Unhealthy" },
-  { maximum: 300, key: "very-unhealthy", label: "Very unhealthy" },
-  { maximum: Infinity, key: "hazardous", label: "Hazardous" }
+  { maximum: 50, pm25Start: 0, key: "good", label: "Good" },
+  { maximum: 100, pm25Start: 9.1, key: "moderate", label: "Moderate" },
+  { maximum: 150, pm25Start: 35.5, key: "sensitive", label: "Unhealthy for sensitive groups" },
+  { maximum: 200, pm25Start: 55.5, key: "unhealthy", label: "Unhealthy" },
+  { maximum: 300, pm25Start: 125.5, key: "very-unhealthy", label: "Very unhealthy" },
+  { maximum: Infinity, pm25Start: 225.5, key: "hazardous", label: "Hazardous" }
 ];
 
 document.addEventListener("DOMContentLoaded", init);
@@ -131,6 +136,9 @@ async function init() {
     const latest = await fetchJson("/api/latest");
     applyState(latest);
     connectEventStream();
+    loadWeatherAlerts();
+    window.setInterval(refreshVisibleWeatherAlerts, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", refreshVisibleWeatherAlerts);
     await Promise.all([loadHistory(), loadForecast()]);
     registerServiceWorker();
   } catch (error) {
@@ -356,6 +364,7 @@ function bindEvents() {
     try {
       const latest = await fetchJson("/api/refresh", { method: "POST" });
       applyState(latest);
+      loadWeatherAlerts();
       await Promise.all([loadHistory(), loadForecast()]);
     } catch (error) {
       els.healthDetail.textContent = error.message;
@@ -412,6 +421,52 @@ function bindEvents() {
     hideChartTooltip();
     drawChart();
   });
+}
+
+function refreshVisibleWeatherAlerts() {
+  if (!document.hidden) loadWeatherAlerts();
+}
+
+async function loadWeatherAlerts() {
+  if (alertsLoading || state.config?.nwsAlertsEnabled !== true) return;
+  alertsLoading = true;
+  try {
+    renderWeatherAlerts(await fetchJson("/api/weather-alerts", { cache: "no-store" }));
+  } catch {
+    renderWeatherAlerts({ reason: "provider-unavailable" });
+  } finally {
+    alertsLoading = false;
+  }
+}
+
+function renderWeatherAlerts({ reason, locationName, alerts = [] }) {
+  const view = JSON.stringify([reason, locationName, alerts]);
+  if (view === renderedAlerts) return;
+  renderedAlerts = view;
+  const unavailable = reason === "provider-unavailable";
+  els.weatherAlerts.hidden = alerts.length === 0 && !unavailable;
+  els.weatherAlertsStatus.textContent = unavailable
+    ? "National Weather Service alerts are temporarily unavailable."
+    : alerts.length ? `Alerts for ${locationName || "the forecast location"}` : "";
+  els.weatherAlertsList.replaceChildren(...alerts.map((alert) => {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = alert.event;
+    details.append(summary);
+    for (const text of [alert.headline, alert.description, alert.instruction]) {
+      if (!text) continue;
+      const paragraph = document.createElement("p");
+      paragraph.textContent = text;
+      details.append(paragraph);
+    }
+    if (alert.expires) {
+      const time = document.createElement("time");
+      time.dateTime = alert.expires;
+      time.textContent = `Expires ${new Date(alert.expires).toLocaleString()}`;
+      summary.append(" · ", time);
+    }
+    return details;
+  }));
 }
 
 async function loadForecast() {
@@ -806,15 +861,15 @@ function drawChart() {
   const chartWidth = width - pad.left - pad.right;
   const chartHeight = height - pad.top - pad.bottom;
 
-  drawChartFrame(ctx, width, height, pad);
-
   if (state.historyLoading) {
+    drawChartFrame(ctx, width, height, pad);
     els.chartMessage.textContent = "Loading chart data…";
     drawEmptyChartLabel(ctx, pad.left, height / 2, "Loading chart data…");
     return;
   }
 
   if (points.length < 2) {
+    drawChartFrame(ctx, width, height, pad);
     const message = state.historyError || (state.historyDate || state.historyRangeDays
       ? "No readings are stored for this period."
       : "Waiting for enough readings to draw a trend.");
@@ -835,6 +890,8 @@ function drawChart() {
   const xMin = points[0].at;
   const xMax = points[points.length - 1].at;
 
+  if (state.chartMetric === "pm25") drawPm25Bands(ctx, canvas, pad, chartWidth, chartHeight, yMin, yMax);
+  drawChartFrame(ctx, width, height, pad);
   drawYAxis(ctx, pad, chartWidth, chartHeight, yMin, yMax, metric.unit);
 
   const currentProjection = projectSeries(points, pad, chartWidth, chartHeight, yMin, yMax);
@@ -869,6 +926,18 @@ function drawChart() {
   const latest = points[points.length - 1];
   els.chartSummary.textContent = `${metric.label}: ${points.length} plotted values from ${formatTime(xMin)} to ${formatTime(xMax)}. Minimum ${formatMetricValue(metric, currentMin)}, maximum ${formatMetricValue(metric, currentMax)}, latest ${formatMetricValue(metric, latest.value)}.`;
   renderChartData(points, comparisonPoints, metric);
+}
+
+function drawPm25Bands(ctx, canvas, pad, width, height, min, max) {
+  const styles = getComputedStyle(canvas);
+  const scale = height / (max - min);
+  for (const [index, category] of aqiCategories.entries()) {
+    const low = Math.max(min, category.pm25Start);
+    const high = Math.min(max, aqiCategories[index + 1]?.pm25Start ?? Infinity);
+    if (high <= low) continue;
+    ctx.fillStyle = styles.getPropertyValue(`--aqi-${category.key}-background`);
+    ctx.fillRect(pad.left, pad.top + (max - high) * scale, width, (high - low) * scale);
+  }
 }
 
 function drawEmptyChartLabel(ctx, x, y, message) {
@@ -1108,6 +1177,15 @@ function renderChartLegend(metric, hasPrevious) {
   const current = `<span class="legend-item"><span class="legend-swatch" style="background:${metric.color}"></span>Current period</span>`;
   const previous = hasPrevious ? `<span class="legend-item"><span class="legend-swatch previous"></span>Previous period</span>` : "";
   els.chartLegend.innerHTML = current + previous;
+  if (state.chartMetric === "pm25") {
+    const reference = document.createElement("span");
+    reference.className = "pm25-chart-reference";
+    reference.textContent = "Shading uses EPA 24-hour PM2.5 concentration ranges for reference. The plotted readings are in µg/m³.";
+    els.chartLegend.append(reference);
+    els.chartLegend.insertAdjacentHTML("beforeend", aqiCategories.map(({ key, label }) =>
+      `<span class="legend-item"><span class="legend-swatch" style="background:var(--aqi-${key}-background)"></span>${label}</span>`
+    ).join(""));
+  }
 }
 
 function renderChartData(points, comparisonPoints, metric) {

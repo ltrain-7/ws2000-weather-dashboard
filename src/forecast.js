@@ -38,7 +38,7 @@ function createCachedForecast(options, origin, buildUrl, normalize, allowStale =
   const enabled = options.enabled !== false;
   const timezone = options.timezone || "auto";
   const days = clamp(Number(options.days || 5), 3, 7);
-  const cacheTtlMs = clamp(Number(options.cacheTtlMs || 60 * 60 * 1000), 15 * 60 * 1000, 6 * 60 * 60 * 1000);
+  const cacheTtlMs = clamp(Number(options.cacheTtlMs || 60 * 60 * 1000), options.minimumCacheTtlMs ?? 15 * 60 * 1000, 6 * 60 * 60 * 1000);
   const failureBackoffMs = clamp(Number(options.failureBackoffMs || 60 * 1000), 15 * 1000, 15 * 60 * 1000);
   const fetchImpl = options.fetchImpl || fetch;
   const nowMs = options.now || Date.now;
@@ -102,8 +102,8 @@ function createCachedForecast(options, origin, buildUrl, normalize, allowStale =
   async function refresh(requestedLocation, generation, now) {
     try {
       const url = buildUrl(origin, requestedLocation, timezone, days);
-      const response = await fetchWithTimeout(fetchImpl, url, 12000);
-      if (!response.ok) throw new Error(`Open-Meteo returned HTTP ${response.status}`);
+      const response = await fetchWithTimeout(fetchImpl, url, 12000, options.headers);
+      if (!response.ok) throw new Error(`${options.provider || "Open-Meteo"} returned HTTP ${response.status}`);
       const payload = await response.json();
       if (generation !== locationGeneration) {
         return { enabled: true, available: false, reason: "location-changed" };
@@ -166,17 +166,67 @@ function locationUrl(pathname, origin, location, timezone, days) {
   return url;
 }
 
-async function fetchWithTimeout(fetchImpl, url, timeoutMs) {
+async function fetchWithTimeout(fetchImpl, url, timeoutMs, headers) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetchImpl(url, {
-      headers: { accept: "application/json", "user-agent": "ws2000-weather-dashboard" },
+      headers: { accept: "application/json", "user-agent": "ws2000-weather-dashboard", ...headers },
       signal: controller.signal
     });
   } finally {
     clearTimeout(timer);
   }
+}
+
+function createNwsAlertsService(options = {}) {
+  const provider = createCachedForecast({
+    ...options,
+    provider: "National Weather Service",
+    minimumCacheTtlMs: 5 * 60 * 1000,
+    cacheTtlMs: 5 * 60 * 1000,
+    headers: { accept: "application/geo+json", "user-agent": "ws2000-weather-dashboard (https://github.com/ltrain-7/ws2000-weather-dashboard)" }
+  }, options.origin || "https://api.weather.gov", nwsAlertsUrl, normalizeNwsAlerts, false);
+  const now = options.now || Date.now;
+
+  return {
+    useDevice: provider.useDevice,
+    async getAlerts() {
+      try {
+        const result = await provider.getForecast();
+        if (!result.available) return result;
+        const at = now();
+        return { ...result, alerts: result.alerts.filter(({ expires }) => !expires || Date.parse(expires) > at) };
+      } catch {
+        return { enabled: true, available: false, reason: "provider-unavailable" };
+      }
+    }
+  };
+}
+
+function nwsAlertsUrl(origin, location) {
+  const url = new URL("/alerts/active", origin);
+  url.searchParams.set("point", `${location.latitude.toFixed(4)},${location.longitude.toFixed(4)}`);
+  return url;
+}
+
+function normalizeNwsAlerts(payload, location, _days, updatedAt) {
+  if (!Array.isArray(payload?.features)) throw new Error("NWS returned no alert collection");
+  const alerts = payload.features.flatMap((feature) => {
+    const properties = feature?.properties;
+    const event = clean(properties?.event);
+    if (!event || properties.status !== "Actual" || properties.messageType === "Cancel") return [];
+    const expires = [properties.ends, properties.expires]
+      .map(Date.parse).filter(Number.isFinite).sort((a, b) => a - b)[0];
+    return [{
+      event,
+      headline: clean(properties.headline),
+      description: clean(properties.description),
+      instruction: clean(properties.instruction),
+      expires: expires === undefined ? null : new Date(expires).toISOString()
+    }];
+  });
+  return { enabled: true, available: true, locationName: location.name, updatedAt, alerts };
 }
 
 function normalizeForecast(payload, location, maximumDays, updatedAt) {
@@ -293,4 +343,4 @@ function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-module.exports = { createForecastService, forecastUrl, locationFromDevice, normalizeForecast };
+module.exports = { createForecastService, createNwsAlertsService, forecastUrl, locationFromDevice, normalizeForecast };

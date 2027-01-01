@@ -21,6 +21,8 @@ The original Raspberry Pi Zero/Zero W uses ARMv6 and is not recommended. Raspber
 
 Pair the Ambient Weather lightning detector and outdoor PM2.5 monitor with your console. Once their readings appear on AmbientWeather.net, open **More conditions** for the latest outdoor PM2.5, 24-hour average, PM2.5 AQI, today's lightning strike count, and last strike time and distance, as reported by your station. Use the **Air quality** and **Lightning** history tabs to view saved readings. On 30-day and longer ranges, the lightning chart shows the highest recorded count for each station day.
 
+The Air quality history chart shades PM2.5 concentrations using the [EPA’s 24-hour PM2.5 breakpoints](https://aqs.epa.gov/aqsweb/documents/codetables/aqi_breakpoints.html). The chart shows station concentration in µg/m³, and the AQI is displayed separately in More conditions.
+
 ## Windows
 
 Use Docker Desktop with its WSL 2 backend and Linux containers. See the [Windows guide](docs/WINDOWS.md) for PowerShell setup, guarded updates, backups, and Task Scheduler instructions.
@@ -53,6 +55,8 @@ Use Docker Desktop with its WSL 2 backend and Linux containers. See the [Windows
 6. Open `http://127.0.0.1:3000` on the Docker host. For access from another device, configure HTTPS and administrator authentication first, then explicitly set `DASHBOARD_PORT=0.0.0.0:3000` (or a specific LAN address and port) in `.env`.
 
 The local forecast is enabled automatically and normally uses the station location supplied privately by Ambient Weather. The server sends those coordinates to Open-Meteo to request the forecast, but never exposes them to the browser. If your station metadata has no location, set `FORECAST_LATITUDE` and `FORECAST_LONGITUDE` in `.env`.
+
+The dashboard also shows active [National Weather Service alerts](https://www.weather.gov/) for the forecast location in areas the NWS covers. The server sends the same coordinates to the NWS and checks for new alerts every five minutes while the dashboard is visible. Set `NWS_ALERTS_ENABLED=false` to turn off alerts.
 
 Below the daily forecast cards, the shaded temperature band shows the 10th to 90th percentiles of hourly NOAA GFS ensemble temperatures from Open-Meteo. Use the hour slider to read the bounds in the forecast’s local timezone. Hours with fewer than 16 available members show a gap. The daily forecast still works when ensemble data is unavailable.
 
@@ -255,6 +259,7 @@ docker compose up -d
 | `FORECAST_REFRESH_MINUTES` | Server forecast cache duration; accepts 15 through 360 and defaults to 60 |
 | `FORECAST_LATITUDE`, `FORECAST_LONGITUDE` | Optional server-only location override when station metadata has no coordinates |
 | `FORECAST_LOCATION_NAME` | Optional friendly forecast location name |
+| `NWS_ALERTS_ENABLED` | Shows active NOAA National Weather Service alerts for the forecast location. Defaults to `true`. |
 | `ADMIN_AUTH_ENABLED` | Protects the administration page and APIs; defaults to `false` |
 | `ADMIN_USERNAME` | Administrator username; defaults to `admin` |
 | `ADMIN_PASSWORD_HASH` | Quoted scrypt hash produced by `npm run auth:hash` |
