@@ -27,6 +27,7 @@ const dashboardLayout = window.WeatherDashboardLayout;
 
 let chartModel = null;
 let forecastBand = null;
+let historyRequestId = 0;
 let alertsLoading = false;
 let renderedAlerts = "";
 
@@ -630,59 +631,64 @@ function applyState(payload) {
 }
 
 async function loadHistory() {
-  if (!state.selectedMac) {
+  const requestId = ++historyRequestId;
+  const { selectedMac, historyDate, historyRangeDays, comparePrevious } = state;
+  state.historyError = "";
+  if (!selectedMac) {
     state.history = [];
     state.comparisonHistory = [];
+    state.analytics = null;
+    state.historyLoading = false;
+    setRangeButtons();
     drawChart();
+    renderInsights();
     return;
   }
 
   state.historyLoading = true;
-  state.historyError = "";
   drawChart();
+  const mac = encodeURIComponent(selectedMac);
+  const maxPoints = state.config?.historyMaxPoints || 480;
+  let history;
+  let comparisonHistory = [];
+  let analytics = null;
+  let historyError = "";
   try {
-    const historicalView = Boolean(state.historyDate || state.historyRangeDays);
-    const limit = historicalView
-      ? state.config?.historyMaxPoints || 480
-      : state.config?.historyLimit || 96;
-    const dateRange = state.historyDate
-      ? historyDateRange(state.historyDate)
-      : rollingDateRange(state.historyRangeDays);
+    const limit = historyDate || historyRangeDays ? maxPoints : state.config?.historyLimit || 96;
+    const dateRange = historyDate ? historyDateRange(historyDate) : rollingDateRange(historyRangeDays);
     const dateParams = dateRange
-      ? `&startDate=${encodeURIComponent(dateRange.start)}&endDate=${encodeURIComponent(dateRange.end)}&maxPoints=${state.config?.historyMaxPoints || 480}&source=local`
+      ? `&startDate=${encodeURIComponent(dateRange.start)}&endDate=${encodeURIComponent(dateRange.end)}&maxPoints=${maxPoints}&source=local`
       : "";
     const result = await fetchJson(
-      `/api/history?mac=${encodeURIComponent(state.selectedMac)}&limit=${limit}${dateParams}`
+      `/api/history?mac=${mac}&limit=${limit}${dateParams}`
     );
-    state.history = normalizeHistory(result.data || result.fallback?.data || []);
-    state.comparisonHistory = [];
-    if ((state.comparePrevious || state.historyDate) && dateRange) {
+    if (requestId !== historyRequestId) return;
+    history = normalizeHistory(result.data || result.fallback?.data || []);
+    if ((comparePrevious || historyDate) && dateRange) {
       const comparisonRange = previousDateRange(dateRange);
       try {
         const comparison = await fetchJson(
-          `/api/history?mac=${encodeURIComponent(state.selectedMac)}&limit=${limit}&startDate=${encodeURIComponent(comparisonRange.start)}&endDate=${encodeURIComponent(comparisonRange.end)}&maxPoints=${state.config?.historyMaxPoints || 480}&source=local`
+          `/api/history?mac=${mac}&limit=${limit}&startDate=${encodeURIComponent(comparisonRange.start)}&endDate=${encodeURIComponent(comparisonRange.end)}&maxPoints=${maxPoints}&source=local`
         );
-        state.comparisonHistory = normalizeHistory(comparison.data || []);
+        comparisonHistory = normalizeHistory(comparison.data || []);
       } catch {}
     }
+    if (requestId !== historyRequestId) return;
     try {
       // Analytics uses an exclusive end; chart ranges include their last millisecond.
-      const analyticsDates = state.historyDate && dateRange
+      const analyticsDates = historyDate && dateRange
         ? `&startDate=${encodeURIComponent(dateRange.start)}&endDate=${encodeURIComponent(new Date(Date.parse(dateRange.end) + 1).toISOString())}`
         : "";
-      state.analytics = await fetchJson(
-        `/api/analytics?mac=${encodeURIComponent(state.selectedMac)}&days=${state.historyRangeDays || 1}${analyticsDates}`
+      analytics = await fetchJson(
+        `/api/analytics?mac=${mac}&days=${historyRangeDays || 1}${analyticsDates}`
       );
-    } catch {
-      state.analytics = null;
-    }
+    } catch {}
   } catch {
-    state.historyError = "Stored history could not be loaded. Showing the latest available reading.";
-    state.history = liveOnlyHistory();
-    state.comparisonHistory = [];
-  } finally {
-    state.historyLoading = false;
+    historyError = "Stored history could not be loaded. Showing the latest available reading.";
+    history = liveOnlyHistory();
   }
+  if (requestId !== historyRequestId) return;
+  Object.assign(state, { history, comparisonHistory, analytics, historyError, historyLoading: false });
   setRangeButtons();
   drawChart();
   renderInsights();

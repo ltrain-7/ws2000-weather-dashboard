@@ -2,9 +2,57 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+
+test("a delayed history response cannot replace the current station and range", async () => {
+  const oldHistory = Promise.withResolvers();
+  const requests = [];
+  const context = vm.createContext({
+    document: { addEventListener() {}, getElementById() {} },
+    localStorage: { getItem() {} },
+    window: {},
+    async fetch(input) {
+      const url = new URL(input, "http://dashboard.test");
+      requests.push(url);
+      const data = url.searchParams.get("mac") === "old-station"
+        ? await oldHistory.promise
+        : url.pathname === "/api/history"
+          ? { data: [{ dateutc: 1000, tempf: 72 }] }
+          : { current: { maximumTempf: 72 } };
+      return { ok: true, json: async () => data };
+    }
+  });
+  vm.runInContext(read("public/history-time.js"), context);
+  vm.runInContext(read("public/app.js"), context);
+  const older = vm.runInContext(`
+    drawChart = setRangeButtons = renderInsights = () => {};
+    state.selectedMac = "old-station";
+    state.historyRangeDays = 7;
+    loadHistory();
+  `, context);
+  await vm.runInContext(`
+    state.selectedMac = "new-station";
+    state.historyRangeDays = 1;
+    state.comparePrevious = true;
+    loadHistory();
+  `, context);
+
+  oldHistory.resolve({ data: [{ dateutc: 1000, tempf: 30 }] });
+  await older;
+
+  const dashboard = vm.runInContext("state", context);
+  assert.equal(dashboard.history[0].tempf, 72);
+  assert.equal(dashboard.comparisonHistory[0].tempf, 72);
+  assert.equal(dashboard.analytics.current.maximumTempf, 72);
+  assert.equal(dashboard.historyLoading, false);
+  assert.deepEqual(requests.map((url) => url.searchParams.get("mac")), [
+    "old-station", "new-station", "new-station", "new-station"
+  ]);
+  assert.equal(requests.at(-1).searchParams.get("days"), "1");
+});
 
 test("dashboard keeps technical station fields in Administration", () => {
   const dashboard = read("public/index.html");
